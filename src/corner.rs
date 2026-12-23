@@ -14,7 +14,7 @@ const EXIT_LENGTH: f64 = 35.0;
 const ROAD_HALF_WIDTH: f64 = 2.0;
 const DISK_RADIUS: f64 = 0.9;
 /// Clearance to the road edge while the disk is on the centerline.
-pub const CENTERED_CLEARANCE: f64 = ROAD_HALF_WIDTH - DISK_RADIUS;
+const CENTERED_CLEARANCE: f64 = ROAD_HALF_WIDTH - DISK_RADIUS;
 
 /// Where every run starts: on the centerline, at the beginning of the approach.
 pub const START: Pose = Pose {
