@@ -28,8 +28,14 @@ short (original): 11 m/s, 2 m lookahead
 ```
 
 A run that leaves the road is a valid result, so it does not change the exit
-status. The status is 1 if the output cannot be written and 2 for invalid
-arguments.
+status. The status is 2 for invalid arguments and 1 when the program detects that
+its output could not be written. There are two exceptions:
+
+- If the reader closes the pipe early, as in `unitlap --csv | head`, the program
+  stops quietly with status 0.
+- If standard output is already closed when the program starts (`>&-` in a Unix
+  shell), the Rust runtime replaces it with `/dev/null`. The output is discarded
+  and the status is 0.
 
 ## The experiment
 

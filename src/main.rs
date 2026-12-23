@@ -42,9 +42,24 @@ fn main() -> ExitCode {
         }
     };
     ExitCode::from(finish(
-        write_mode(&mode, BufWriter::new(io::stdout().lock())),
+        open_stdout().and_then(|out| write_mode(&mode, BufWriter::new(out))),
         io::stderr(),
     ))
+}
+
+/// `io::stdout` treats a bad file descriptor as success, which would hide a
+/// standard output that is open but not writable. A `File` reports it.
+#[cfg(unix)]
+fn open_stdout() -> io::Result<impl Write> {
+    use std::os::fd::AsFd;
+
+    let stdout = io::stdout().as_fd().try_clone_to_owned()?;
+    Ok(std::fs::File::from(stdout))
+}
+
+#[cfg(not(unix))]
+fn open_stdout() -> io::Result<impl Write> {
+    Ok(io::stdout())
 }
 
 fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Mode, String> {

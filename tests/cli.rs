@@ -103,6 +103,26 @@ fn an_argument_that_is_not_utf8_is_rejected() {
     assert!(output.stderr.starts_with(b"unitlap: "));
 }
 
+#[cfg(unix)]
+#[test]
+fn a_read_only_stdout_is_reported() {
+    use std::fs::File;
+
+    for args in [&[][..], &["--csv"], &["--help"]] {
+        let read_only = File::open("/dev/null").expect("/dev/null should open");
+        let output = Command::new(env!("CARGO_BIN_EXE_unitlap"))
+            .args(args)
+            .stdout(read_only)
+            .output()
+            .expect("unitlap should start");
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {output:?}");
+        assert!(
+            output.stderr.starts_with(b"unitlap: cannot write output: "),
+            "{args:?}: {output:?}"
+        );
+    }
+}
+
 #[test]
 fn a_reader_that_leaves_early_is_not_an_error() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_unitlap"))
