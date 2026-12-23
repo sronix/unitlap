@@ -1,8 +1,8 @@
-# unitlap
+# UnitLap
 
-UnitLap tests autonomous racing controllers in simulation. It starts with one
-corner and one failure: a controller that finishes with 150 ms of steering delay
-leaves the road at 160 ms.
+UnitLap tests autonomous racing controllers in simulation. Here a controller
+finishes a corner with 150 ms of steering delay. Another 10 ms of delay sends it
+off the road.
 
 ![Animated replay of two simulated drives through the same left turn at 11 m/s with 160 ms of steering delay. The original controller, with a 2 m lookahead, swings to the outside and exits at 4.329 s. The revised controller, with a 4 m lookahead, stays near the centerline and finishes at 7.600 s.](docs/corner-replay.svg)
 
@@ -12,11 +12,11 @@ leaves the road at 160 ms.
 | Original | 2 m | 160 ms | leaves the road at 4.329 s |
 | Revised | 4 m | 160 ms | finishes at 7.600 s |
 
-All three drive at 11 m/s. The replay shows the two at 160 ms, in real time and
-drawn from the simulation's own samples. Delays were tested in 10 ms steps, so
-these results do not give the exact delay at which the original starts to fail.
-The simulation is [simplified](#reading-the-results) and says nothing about real
-vehicles.
+All three drive at 11 m/s. The replay shows the two drives with 160 ms of delay,
+in real time and drawn from the simulation's own samples. Delays were tested in
+10 ms steps, so these results do not give the exact delay at which the original
+starts to fail. The simulation is [simplified](#reading-the-results) and says
+nothing about real vehicles.
 
 ## Quickstart
 
@@ -30,16 +30,20 @@ cargo run --locked                    # compare the controllers
 cargo run --locked --example replay   # the last second before the exit
 ```
 
-Then try a correction. This controller also aims 2 m ahead, but it damps its
-steering and finishes at 160 ms:
+Then try a correction. This controller aims 2 m ahead like the original and damps
+its steering. It finishes with 160 ms of delay.
 
 ```sh
-cp examples/damped.rs examples/mine.rs
+cp -n examples/damped.rs examples/mine.rs
 cargo run --locked --example mine
 ```
 
+`cp -n` leaves an existing `mine.rs` alone, so you can repeat these commands
+without losing your edits.
+
 In `examples/mine.rs`, change the damping from `10.0` to `0.0` and run it again.
-It leaves the road at 160 ms. With `5.0` it finishes at 160 ms but not at 200 ms.
+It now leaves the road with 160 ms of delay. With a damping of `5.0` it finishes
+with 160 ms of delay and leaves the road with 200 ms.
 
 ## What to look for
 
@@ -57,7 +61,7 @@ original stops right at the edge.
 
 A controller is any type that implements `Controller`. This is
 `examples/damped.rs` from the quickstart. It remembers its previous error and
-reacts to the change:
+reacts to the change.
 
 ```rust
 use unitlap::{Command, Controller, Observation, RunError, simulate};
@@ -96,7 +100,7 @@ fn main() -> Result<(), RunError> {
 ```
 
 It finishes at all four delays. You can also write a controller in another package
-that depends on a local copy of this repository:
+that depends on a local copy of this repository.
 
 ```toml
 [dependencies]
@@ -157,8 +161,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   requested, before the limit, and the curvature applied from that moment to the
   next entry, after the limit and the delay.
 
-`cargo run --locked --example replay` records the drive that fails at 160 ms,
-replays it from memory and prints its last second:
+`cargo run --locked --example replay` records the original controller's drive with
+160 ms of steering delay, replays it from memory and prints its last second:
 
 ```text
 time (ms)  clearance (m)  requested (1/m)  applied (1/m)
@@ -254,11 +258,10 @@ its output could not be written. There are two exceptions:
 
 ## Possible next experiments
 
-These are ideas, not commitments:
-
-- more tracks than this one corner
-- running a custom controller across all the delays with one command
-- comparing results automatically to catch regressions
+More tracks could show whether the longer lookahead also helps elsewhere. One
+command might run a custom controller at all 21 delays. An automated comparison
+with earlier results could flag a controller change that turns a finish into an
+exit. None of this is scheduled.
 
 ## Checks
 
@@ -278,7 +281,7 @@ and move no time by 1 ms or more. All 63 runs are also recorded and replayed.
 `tests/library.rs` and `tests/recording.rs` use only the public interface.
 
 `docs/corner-replay.svg` is printed by `examples/render_replay.rs`. After changing
-that example, regenerate the image from the repository root:
+that example, regenerate the image from the repository root.
 
 ```sh
 cargo run --locked --example render_replay > docs/corner-replay.svg
