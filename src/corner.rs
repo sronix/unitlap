@@ -72,8 +72,12 @@ fn centerline(distance: f64) -> (f64, f64) {
     }
 }
 
+/// Projects a position onto the nearest centerline point, or the one that comes
+/// first along the course if several are equally near.
 fn locate(x: f64, y: f64) -> RoadPosition {
-    if x < 0.0 {
+    // Behind the turn and above its center both straights are candidates: the
+    // first is y away and the second TURN_RADIUS - x.
+    if x < 0.0 && y <= TURN_RADIUS - x {
         RoadPosition {
             distance: x,
             offset: y.abs(),
@@ -118,6 +122,39 @@ mod tests {
         assert_close(locate(-10.0, -1.5).offset, 1.5);
         assert_close(locate(0.0, 0.5).offset, 0.5);
         assert_close(locate(16.5, 20.0).offset, 1.5);
+    }
+
+    #[test]
+    fn the_nearer_straight_wins_where_both_are_candidates() {
+        for (x, y, nearest) in [
+            (-1.0, 50.0, (15.0, 50.0)),
+            (-0.1, 16.0, (15.0, 16.0)),
+            (-1.0, 16.001, (15.0, 16.001)),
+            (-1.0, 15.999, (-1.0, 0.0)),
+            (-20.0, 16.0, (-20.0, 0.0)),
+            // Both are 16 m away, and the first straight comes first.
+            (-1.0, 16.0, (-1.0, 0.0)),
+        ] {
+            let (target_x, target_y) = target(x, y, 0.0);
+            assert_close(target_x, nearest.0);
+            assert_close(target_y, nearest.1);
+        }
+    }
+
+    #[test]
+    fn no_centerline_point_is_nearer_than_the_projection() {
+        for x in (-60..=60).step_by(4).map(f64::from) {
+            for y in (-60..=80).step_by(4).map(f64::from) {
+                let (nearest_x, nearest_y) = target(x, y, 0.0);
+                let offset = locate(x, y).offset;
+                assert_close((nearest_x - x).hypot(nearest_y - y), offset);
+                for distance in (-60..=100).map(f64::from) {
+                    let (other_x, other_y) = centerline(distance);
+                    let other = (other_x - x).hypot(other_y - y);
+                    assert!(other >= offset - 1e-9, "({x}, {y}) at {distance} m");
+                }
+            }
+        }
     }
 
     #[test]

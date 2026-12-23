@@ -49,7 +49,9 @@ impl Observation {
     /// the vehicle.
     ///
     /// Zero gives the nearest point itself and negative values give points
-    /// behind it. The straights continue without end in both directions.
+    /// behind it. If several points are equally near, the one that comes first
+    /// along the course counts. The straights continue without end in both
+    /// directions.
     pub fn target(&self, lookahead: f64) -> (f64, f64) {
         corner::target(self.pose.x, self.pose.y, lookahead)
     }

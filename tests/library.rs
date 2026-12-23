@@ -1,8 +1,8 @@
 //! Uses the library as another crate would.
 
 use unitlap::{
-    CONTROL_PERIOD_MS, Command, Controller, MAX_DELAY_MS, Observation, Outcome, PurePursuit, Run,
-    RunError, simulate,
+    CONTROL_PERIOD_MS, Command, Controller, MAX_DELAY_MS, Observation, Outcome, Pose, PurePursuit,
+    Run, RunError, simulate,
 };
 
 /// Steers towards a target like pure pursuit, but also reacts to how fast the
@@ -146,6 +146,25 @@ fn a_lookahead_without_an_arc_is_an_error() {
             matches!(result, Err(RunError::InvalidCommand { .. })),
             "{lookahead}: {result:?}"
         );
+    }
+}
+
+#[test]
+fn targets_start_from_the_nearest_centerline_point() {
+    for (x, y, lookahead, expected) in [
+        (-1.0, 50.0, 0.0, (15.0, 50.0)),
+        (-0.1, 16.0, 0.0, (15.0, 16.0)),
+        (-20.0, 16.0, 0.0, (-20.0, 0.0)),
+        (-10.0, 1.0, 4.0, (-6.0, 0.0)),
+        (-10.0, 1.0, -4.0, (-14.0, 0.0)),
+    ] {
+        let observation = Observation {
+            pose: Pose { x, y, heading: 0.0 },
+            speed: 11.0,
+        };
+        let target = observation.target(lookahead);
+        let distance = (target.0 - expected.0).hypot(target.1 - expected.1);
+        assert!(distance < 1e-9, "({x}, {y}) + {lookahead}: {target:?}");
     }
 }
 
