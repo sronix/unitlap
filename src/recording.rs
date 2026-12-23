@@ -45,12 +45,14 @@ pub struct Recording {
 }
 
 impl Recording {
-    /// The result, equal to what [`simulate`](crate::simulate) returns.
+    /// The result at the recorded [`speed`](Self::speed). At 11 m/s it equals
+    /// what [`simulate`](crate::simulate) returns.
     pub fn run(&self) -> Run {
         self.run
     }
 
-    /// Constant speed in m/s.
+    /// Constant speed in m/s: 11, or 9.5 when replaying a log of the study's
+    /// rival.
     pub fn speed(&self) -> f64 {
         self.speed
     }
@@ -126,12 +128,13 @@ pub fn record(
 /// This repeats the simulation with the logged requests in place of a
 /// controller. With the same build of this crate on the same target, the new
 /// recording equals the original exactly. Another compiler, target or version of
-/// the standard library may round trigonometric functions differently, which can
-/// change the last digits or even the time at which the run ends.
+/// the standard library may round trigonometric functions differently. That can
+/// change the last digits or the time at which the run ends, and then the number
+/// of requests may no longer match and the log is rejected.
 ///
-/// A log is input like any other. If its requests were changed and still last
-/// exactly until the run ends, it describes a different drive, and nothing here
-/// detects that it was edited.
+/// The checks cover the structure, the settings, and that the requests are finite
+/// and exactly as many as the drive uses. There is no checksum, so a log with
+/// changed values that passes these checks describes a different drive.
 ///
 /// ```
 /// use unitlap::{PurePursuit, record, replay};

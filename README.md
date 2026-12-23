@@ -114,11 +114,15 @@ not finite and greater than zero. For the full interface, run
 save it as a small log, and `replay` drives it again without the controller:
 
 ```rust,no_run
+use std::fs::File;
+use std::io::Write;
+
 use unitlap::{PurePursuit, record, replay};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let recording = record(&mut PurePursuit::new(2.0)?, 160)?;
-    std::fs::write("exit.log", recording.to_log())?;
+    // Fails if exit.log already exists, so nothing is overwritten.
+    File::create_new("exit.log")?.write_all(&recording.to_log())?;
 
     let replayed = replay(&std::fs::read("exit.log")?)?;
     assert_eq!(replayed, recording);
@@ -134,15 +138,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-- **`run()`** is the result that `simulate` returns.
+- **`run()`** is the result at the recorded speed. `record` drives at 11 m/s, like
+  `simulate`. `replay` also accepts logs at the 9.5 m/s of the study's `long`
+  controller.
 - **`samples()`** has the position, heading and clearance at every millisecond,
   from 0 through the check that ended the run. Iterate it to play the drive back.
 - **`controls()`** has one entry every 10 ms: the curvature the controller
   requested, before the limit, and the curvature applied from that moment to the
   next entry, after the limit and the delay.
 
-`cargo run --locked --example replay` does this for the drive that fails at
-160 ms and prints its last second:
+`cargo run --locked --example replay` records the drive that fails at 160 ms,
+replays it from memory and prints its last second:
 
 ```text
 time (ms)  clearance (m)  requested (1/m)  applied (1/m)
@@ -169,12 +175,13 @@ back.
 The log holds the speed, the delay and every request without rounding, in at most
 12,022 bytes. The course, start, timing and vehicle model are not in it; the
 format version stands for them. `replay` computes everything else again. It
-returns an error for a log that is damaged, has unsupported settings, or has more
-or fewer requests than the drive uses.
+checks the log's structure and settings, that every request is finite, and that
+the drive uses exactly the requests in the log. There is no checksum: a log with
+changed values that passes these checks describes a different drive.
 
 A replay equals the recording exactly with the same build on the same target.
-Another compiler or platform may round differently. A log is not proof of
-anything: an edited one that is still valid describes a different drive.
+Another compiler or platform may round differently, which can change the numbers
+or end the drive at another tick, so that the log is rejected.
 
 ## The experiment
 

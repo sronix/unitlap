@@ -457,7 +457,20 @@ fn replay_errors_say_what_is_wrong() {
         ),
         (
             log(11.0, 0, &[0.0; 1501]),
-            "the log holds 1501 requests: expected at most 1500",
+            "the log header declares 1501 requests: expected at most 1500",
+        ),
+        (
+            // The header declares far more than the 50 requests that follow.
+            with(&saved, COUNT, &u16::MAX.to_le_bytes()),
+            "the log header declares 65535 requests: expected at most 1500",
+        ),
+        (
+            with(&saved, REQUESTS + 3 * 8, &f64::NAN.to_le_bytes()),
+            "the log requests a curvature of NaN at 0.03 s: expected a finite number",
+        ),
+        (
+            with(&saved, REQUESTS, &f64::NEG_INFINITY.to_le_bytes()),
+            "the log requests a curvature of -inf at 0.00 s: expected a finite number",
         ),
         (
             log(11.0, 0, &[]),

@@ -33,9 +33,10 @@ pub enum ReplayError {
         /// The rejected speed in m/s.
         speed: f64,
     },
-    /// The log holds more requests than the longest run of 15 s can use.
+    /// The header declares more requests than the longest run of 15 s can use.
+    /// The log itself may hold fewer.
     TooManyRequests {
-        /// The number of requests in the log.
+        /// The declared number of requests.
         count: usize,
     },
     /// The requests ran out before the drive ended.
@@ -75,7 +76,7 @@ impl fmt::Display for ReplayError {
             }
             Self::TooManyRequests { count } => write!(
                 f,
-                "the log holds {count} requests: expected at most {MAX_CONTROLS}"
+                "the log header declares {count} requests: expected at most {MAX_CONTROLS}"
             ),
             Self::MissingRequests => {
                 f.write_str("the log has too few requests: the drive has not ended")
@@ -84,7 +85,12 @@ impl fmt::Display for ReplayError {
                 f,
                 "the log has too many requests: the drive ended with {count} unused"
             ),
-            Self::InvalidRun(error) => error.fmt(f),
+            Self::InvalidRun(RunError::InvalidCommand { curvature, seconds }) => write!(
+                f,
+                "the log requests a curvature of {curvature} at {seconds:.2} s: \
+                 expected a finite number"
+            ),
+            Self::InvalidRun(error @ RunError::UnsupportedDelay { .. }) => error.fmt(f),
         }
     }
 }

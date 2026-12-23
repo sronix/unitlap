@@ -5,11 +5,8 @@ use unitlap::{PurePursuit, record, replay};
 fn main() -> Result<(), Box<dyn Error>> {
     let recording = record(&mut PurePursuit::new(2.0)?, 160)?;
 
-    // Save the drive, load it and drive it again without the controller.
-    let path = std::env::temp_dir().join(format!("unitlap-{}.log", std::process::id()));
-    std::fs::write(&path, recording.to_log())?;
-    let log = std::fs::read(&path)?;
-    std::fs::remove_file(&path)?;
+    // Drive it again from the log alone, without the controller.
+    let log = recording.to_log();
     let replayed = replay(&log)?;
     assert_eq!(replayed, recording);
 
