@@ -108,6 +108,81 @@ unitlap = { path = "../unitlap" }
 not finite and greater than zero. For the full interface, run
 `cargo doc --locked --no-deps --open`.
 
+## Record and replay a drive
+
+`record` takes the same arguments as `simulate` and keeps the whole drive. You can
+save it as a small log, and `replay` drives it again without the controller:
+
+```rust,no_run
+use std::fs::File;
+use std::io::Write;
+
+use unitlap::{PurePursuit, record, replay};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let recording = record(&mut PurePursuit::new(2.0)?, 160)?;
+    // Fails if exit.log already exists, so nothing is overwritten.
+    File::create_new("exit.log")?.write_all(&recording.to_log())?;
+
+    let replayed = replay(&std::fs::read("exit.log")?)?;
+    assert_eq!(replayed, recording);
+
+    for control in replayed.controls() {
+        let sample = replayed.samples()[control.time_ms];
+        println!(
+            "{} ms: {:.3} m clear, requested {:.3}, applied {:.3}",
+            control.time_ms, sample.clearance, control.requested, control.applied
+        );
+    }
+    Ok(())
+}
+```
+
+- **`run()`** is the result at the recorded speed. `record` drives at 11 m/s, like
+  `simulate`. `replay` also accepts logs at the 9.5 m/s of the study's `long`
+  controller.
+- **`samples()`** has the position, heading and clearance at every millisecond,
+  from 0 through the check that ended the run. Iterate it to play the drive back.
+- **`controls()`** has one entry every 10 ms: the curvature the controller
+  requested, before the limit, and the curvature applied from that moment to the
+  next entry, after the limit and the delay.
+
+`cargo run --locked --example replay` records the drive that fails at 160 ms,
+replays it from memory and prints its last second:
+
+```text
+time (ms)  clearance (m)  requested (1/m)  applied (1/m)
+     3300          1.035            0.016          0.083
+     3400          1.066           -0.043          0.052
+     3500          0.983           -0.039         -0.010
+     3600          0.988            0.075         -0.053
+     3700          1.072            0.261         -0.007
+     3800          0.850            0.377          0.083
+     3900          0.639            0.437          0.083
+     4000          0.451            0.476          0.083
+     4100          0.286            0.499          0.083
+     4200          0.145            0.509          0.083
+     4300          0.028            0.511          0.083
+
+exit at 4.329 s with a clearance of -0.001 m
+```
+
+At 3.6 s the controller already asks for left again, but its earlier request for
+right is only now being applied. That points the disk to the outside of the turn,
+and from 3.8 s on the hardest left the limit allows is not enough to bring it
+back.
+
+The log holds the speed, the delay and every request without rounding, in at most
+12,022 bytes. The course, start, timing and vehicle model are not in it; the
+format version stands for them. `replay` computes everything else again. It
+checks the log's structure and settings, that every request is finite, and that
+the drive uses exactly the requests in the log. There is no checksum: a log with
+changed values that passes these checks describes a different drive.
+
+A replay equals the recording exactly with the same build on the same target.
+Another compiler or platform may round differently, which can change the numbers
+or end the drive at another tick, so that the log is rejected.
+
 ## The experiment
 
 | Controller | Speed | Lookahead | Finishes |
@@ -168,5 +243,5 @@ RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
 
 The tests fix all 63 outcomes and the times around the first failure. They also
 repeat the sweep with position checks every 0.5 ms, which must keep every outcome
-and move no time by 1 ms or more. `tests/library.rs` uses only the public
-interface.
+and move no time by 1 ms or more. All 63 runs are also recorded and replayed.
+`tests/library.rs` and `tests/recording.rs` use only the public interface.

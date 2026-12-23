@@ -8,17 +8,23 @@ use std::collections::VecDeque;
 use std::error::Error;
 use std::fmt;
 
-use crate::controller::{Controller, Observation};
+use crate::controller::{Command, Controller, Observation};
 use crate::corner::{self, Pose};
 
 /// Speed of every run made through [`simulate`], in m/s.
 pub const REFERENCE_SPEED: f64 = 11.0;
+/// Speed of the rival controller in the study, in m/s.
+pub const RIVAL_SPEED: f64 = 9.5;
+/// Speeds at which a drive can be replayed.
+pub const SUPPORTED_SPEEDS: [f64; 2] = [REFERENCE_SPEED, RIVAL_SPEED];
 
 /// Bounds the curvature that reaches the steering at a given speed, in m/s².
 const MAX_LATERAL_ACCELERATION: f64 = 10.0;
 
 const CONTROLS_PER_SECOND: usize = 100;
 const TIMEOUT_SECONDS: usize = 15;
+/// Control ticks in the longest run.
+pub const MAX_CONTROLS: usize = TIMEOUT_SECONDS * CONTROLS_PER_SECOND;
 
 /// Milliseconds between control ticks. Steering delays are multiples of it.
 pub const CONTROL_PERIOD_MS: usize = 1000 / CONTROLS_PER_SECOND;
@@ -129,15 +135,34 @@ pub fn simulate(
     controller: &mut (impl Controller + ?Sized),
     delay_ms: usize,
 ) -> Result<Run, RunError> {
-    if delay_ms > MAX_DELAY_MS || !delay_ms.is_multiple_of(CONTROL_PERIOD_MS) {
-        return Err(RunError::UnsupportedDelay { delay_ms });
-    }
     drive(
         controller,
         REFERENCE_SPEED,
-        delay_ms / CONTROL_PERIOD_MS,
+        delay_in_controls(delay_ms)?,
         SAMPLES_PER_CONTROL,
     )
+}
+
+/// Converts a supported steering delay to control periods.
+pub(crate) fn delay_in_controls(delay_ms: usize) -> Result<usize, RunError> {
+    if delay_ms > MAX_DELAY_MS || !delay_ms.is_multiple_of(CONTROL_PERIOD_MS) {
+        return Err(RunError::UnsupportedDelay { delay_ms });
+    }
+    Ok(delay_ms / CONTROL_PERIOD_MS)
+}
+
+/// Follows a drive as it happens. The unit type ignores it.
+pub(crate) trait Observer {
+    /// The state after `index` steps, beginning with the initial one.
+    fn sample(&mut self, index: usize, pose: Pose, clearance: f64);
+    /// The request made at a control tick and the curvature that applies from
+    /// that tick to the next.
+    fn control(&mut self, tick: usize, requested: f64, applied: f64);
+}
+
+impl Observer for () {
+    fn sample(&mut self, _: usize, _: Pose, _: f64) {}
+    fn control(&mut self, _: usize, _: f64, _: f64) {}
 }
 
 /// Drives the corner once, applying each steering request `delay_controls`
@@ -149,6 +174,24 @@ pub(crate) fn drive(
     delay_controls: usize,
     samples_per_control: usize,
 ) -> Result<Run, RunError> {
+    drive_observed(
+        |observation| Ok(controller.step(observation)),
+        speed,
+        delay_controls,
+        samples_per_control,
+        &mut (),
+    )
+}
+
+/// The one stepping loop. Like [`drive`], but takes its requests from any source,
+/// which may fail, and reports every state and control tick to `observer`.
+pub(crate) fn drive_observed<E: From<RunError>>(
+    mut request: impl FnMut(&Observation) -> Result<Command, E>,
+    speed: f64,
+    delay_controls: usize,
+    samples_per_control: usize,
+    observer: &mut impl Observer,
+) -> Result<Run, E> {
     let samples_per_second = CONTROLS_PER_SECOND * samples_per_control;
     let step = speed / samples_per_second as f64;
     let max_curvature = MAX_LATERAL_ACCELERATION / speed.powi(2);
@@ -156,7 +199,8 @@ pub(crate) fn drive(
     let mut pose = corner::START;
     let mut pending = VecDeque::from(vec![0.0; delay_controls]);
     let mut curvature = 0.0;
-    let mut min_clearance = corner::CENTERED_CLEARANCE;
+    let mut min_clearance = corner::clearance(pose.x, pose.y);
+    observer.sample(0, pose, min_clearance);
 
     let result = |outcome, seconds, min_clearance| {
         Ok(Run {
@@ -169,21 +213,24 @@ pub(crate) fn drive(
 
     for sample in 0..TIMEOUT_SECONDS * samples_per_second {
         if sample % samples_per_control == 0 {
-            let requested = controller.step(&Observation { pose, speed }).curvature;
+            let requested = request(&Observation { pose, speed })?.curvature;
             if !requested.is_finite() {
                 return Err(RunError::InvalidCommand {
                     curvature: requested,
                     seconds: sample as f64 / samples_per_second as f64,
-                });
+                }
+                .into());
             }
             pending.push_back(requested.clamp(-max_curvature, max_curvature));
             curvature = pending.pop_front().unwrap_or_default();
+            observer.control(sample / samples_per_control, requested, curvature);
         }
         pose = pose.advance(step, curvature);
 
         let seconds = (sample + 1) as f64 / samples_per_second as f64;
         let clearance = corner::clearance(pose.x, pose.y);
         min_clearance = min_clearance.min(clearance);
+        observer.sample(sample + 1, pose, clearance);
         if clearance < 0.0 {
             return result(Outcome::Exit, seconds, min_clearance);
         }
@@ -216,7 +263,7 @@ impl Pose {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::{Command, PurePursuit};
+    use crate::controller::PurePursuit;
     use std::f64::consts::FRAC_PI_2;
 
     fn assert_close(actual: f64, expected: f64) {
