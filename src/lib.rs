@@ -15,6 +15,11 @@
 
 #![warn(missing_docs)]
 
+/// Compiles the README's Rust code.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;
+
 mod controller;
 mod corner;
 mod log;
