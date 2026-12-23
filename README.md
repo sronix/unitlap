@@ -31,7 +31,7 @@ cargo run --locked --example replay   # the last second before the exit
 ```
 
 Then try a correction. This controller aims 2 m ahead like the original and damps
-its steering. It finishes with 160 ms of delay.
+its steering. It finishes with 160 ms of delay. Copy and run it from a Unix shell.
 
 ```sh
 cp -n examples/damped.rs examples/mine.rs
@@ -280,9 +280,14 @@ repeat the sweep with position checks every 0.5 ms, which must keep every outcom
 and move no time by 1 ms or more. All 63 runs are also recorded and replayed.
 `tests/library.rs` and `tests/recording.rs` use only the public interface.
 
-`docs/corner-replay.svg` is printed by `examples/render_replay.rs`. After changing
-that example, regenerate the image from the repository root.
+`docs/corner-replay.svg` is printed by `examples/render_replay.rs`. Changes to that
+example, the pure pursuit controller or the simulator can make the image out of
+date. Regenerate it from the repository root.
 
 ```sh
 cargo run --locked --example render_replay > docs/corner-replay.svg
 ```
+
+## License
+
+UnitLap is licensed under the [Apache License 2.0](LICENSE).
