@@ -43,7 +43,7 @@ const TEMPLATE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
   .original .disk { transform: translate(@original-end@) }
   .revised .disk { transform: translate(@revised-end@) }
   @media (prefers-reduced-motion: no-preference) {
-    .disk, .drawn, .mark { animation: 10s linear infinite }
+    .disk, .drawn, .mark { animation: @loop@ linear infinite }
     .drawn { stroke-dasharray: 1 }
     .original .disk { animation-name: original }
     .original .drawn { animation-name: original-trace }
@@ -109,7 +109,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     assert_eq!(original.run().outcome, Outcome::Exit);
     assert_eq!(revised.run().outcome, Outcome::Finish);
 
-    let svg = TEMPLATE.replace("@delay@", &DELAY_MS.to_string());
+    let svg = TEMPLATE
+        .replace("@delay@", &DELAY_MS.to_string())
+        .replace("@loop@", &format!("{LOOP_MS}ms"));
     let svg = fill(&svg, "original", &original);
     let svg = fill(&svg, "revised", &revised);
     io::stdout().write_all(svg.as_bytes())?;
@@ -156,7 +158,8 @@ fn points(recording: &Recording) -> Vec<(usize, (f64, f64))> {
         .iter()
         .filter(|sample| sample.time_ms % FRAME_MS == 0 || sample.time_ms + 1 == samples.len())
         .map(|sample| {
-            // Tenths of a unit are centimetres. Adding zero turns -0 into 0.
+            // Rounds to whole centimetres, so each coordinate is at most 0.5 cm
+            // off. Adding zero turns -0 into 0.
             let round = |metres: f64| (metres * 100.0).round() / 10.0 + 0.0;
             (
                 sample.time_ms,

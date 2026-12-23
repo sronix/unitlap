@@ -21,7 +21,7 @@
   .original .disk { transform: translate(160.3px, -134.4px) }
   .revised .disk { transform: translate(150px, -500px) }
   @media (prefers-reduced-motion: no-preference) {
-    .disk, .drawn, .mark { animation: 10s linear infinite }
+    .disk, .drawn, .mark { animation: 10000ms linear infinite }
     .drawn { stroke-dasharray: 1 }
     .original .disk { animation-name: original }
     .original .drawn { animation-name: original-trace }
