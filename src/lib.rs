@@ -16,6 +16,6 @@ mod corner;
 mod sim;
 pub mod study;
 
-pub use controller::{Command, Controller, Observation, PurePursuit};
+pub use controller::{Command, Controller, InvalidLookahead, Observation, PurePursuit};
 pub use corner::Pose;
 pub use sim::{CONTROL_PERIOD_MS, MAX_DELAY_MS, Outcome, Run, RunError, simulate};

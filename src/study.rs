@@ -100,9 +100,8 @@ impl Study {
 impl Sweep {
     fn run(driver: Driver, samples_per_control: usize) -> Self {
         let run = |delay| {
-            let mut controller = PurePursuit {
-                lookahead: driver.lookahead,
-            };
+            let mut controller =
+                PurePursuit::new(driver.lookahead).expect("the study's lookaheads are positive");
             sim::drive(&mut controller, driver.speed, delay, samples_per_control)
                 .expect("the study's lookaheads give finite commands")
         };

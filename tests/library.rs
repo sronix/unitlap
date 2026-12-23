@@ -67,6 +67,10 @@ impl Controller for Unreachable {
     }
 }
 
+fn pure_pursuit(lookahead: f64) -> PurePursuit {
+    PurePursuit::new(lookahead).expect("valid lookahead")
+}
+
 fn supported_delays() -> impl Iterator<Item = usize> {
     (0..=MAX_DELAY_MS).step_by(CONTROL_PERIOD_MS)
 }
@@ -78,7 +82,7 @@ fn control_ticks(run: &Run) -> usize {
 
 #[test]
 fn a_stateful_controller_finishes_where_the_reference_exits() {
-    let reference = simulate(&mut PurePursuit { lookahead: 2.0 }, 160).expect("valid run");
+    let reference = simulate(&mut pure_pursuit(2.0), 160).expect("valid run");
     assert_eq!(reference.outcome, Outcome::Exit);
     assert!((reference.seconds - 4.329).abs() < 1e-9);
 
@@ -139,13 +143,35 @@ fn a_command_that_is_not_finite_ends_the_run_with_an_error() {
 }
 
 #[test]
-fn a_lookahead_without_an_arc_is_an_error() {
-    for lookahead in [0.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        let result = simulate(&mut PurePursuit { lookahead }, 0);
-        assert!(
-            matches!(result, Err(RunError::InvalidCommand { .. })),
-            "{lookahead}: {result:?}"
+fn a_lookahead_that_is_not_finite_and_positive_is_rejected() {
+    for rejected in [
+        -0.01,
+        -4.0,
+        f64::MIN,
+        0.0,
+        -0.0,
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    ] {
+        let error = PurePursuit::new(rejected).expect_err("invalid lookahead");
+        assert_eq!(error.lookahead.to_bits(), rejected.to_bits());
+        assert_eq!(
+            error.to_string(),
+            format!("invalid lookahead of {rejected} m: expected a finite number greater than 0")
         );
+    }
+}
+
+#[test]
+fn a_positive_lookahead_drives_the_reference_controller() {
+    for (lookahead, outcome) in [
+        (0.5, Outcome::Exit),
+        (2.0, Outcome::Exit),
+        (4.0, Outcome::Finish),
+    ] {
+        let run = simulate(&mut pure_pursuit(lookahead), 160).expect("valid run");
+        assert_eq!(run.outcome, outcome, "{lookahead} m");
     }
 }
 
@@ -192,7 +218,7 @@ fn fresh_controllers_repeat_their_runs_exactly() {
     for delay_ms in supported_delays() {
         let controllers: [fn() -> Box<dyn Controller>; 2] = [
             || Box::new(Damped::default()),
-            || Box::new(PurePursuit { lookahead: 2.0 }),
+            || Box::new(pure_pursuit(2.0)),
         ];
         for fresh in controllers {
             let first = simulate(fresh().as_mut(), delay_ms).expect("valid run");

@@ -112,12 +112,12 @@ impl Error for RunError {}
 /// ```
 /// use unitlap::{Outcome, PurePursuit, simulate};
 ///
-/// let run = simulate(&mut PurePursuit { lookahead: 2.0 }, 160)?;
+/// let run = simulate(&mut PurePursuit::new(2.0)?, 160)?;
 /// assert_eq!(run.outcome, Outcome::Exit);
 ///
-/// let run = simulate(&mut PurePursuit { lookahead: 4.0 }, 160)?;
+/// let run = simulate(&mut PurePursuit::new(4.0)?, 160)?;
 /// assert_eq!(run.outcome, Outcome::Finish);
-/// # Ok::<(), unitlap::RunError>(())
+/// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
 /// # Errors
@@ -243,7 +243,7 @@ mod tests {
 
     #[test]
     fn a_slow_controller_times_out() {
-        let mut controller = PurePursuit { lookahead: 2.0 };
+        let mut controller = PurePursuit::new(2.0).expect("valid lookahead");
         let run = drive(&mut controller, 1.0, 0, SAMPLES_PER_CONTROL).expect("valid commands");
         assert_eq!(run.outcome, Outcome::Timeout);
         assert_close(run.seconds, 15.0);
@@ -251,7 +251,7 @@ mod tests {
 
     #[test]
     fn a_late_first_request_leaves_the_road_at_the_end_of_the_approach() {
-        let mut controller = PurePursuit { lookahead: 4.0 };
+        let mut controller = PurePursuit::new(4.0).expect("valid lookahead");
         // No request arrives within ten seconds, so the disk drives straight
         // on until x² + 15² = (15 + 1.1)².
         let run = drive(&mut controller, 10.0, 1000, SAMPLES_PER_CONTROL).expect("valid commands");

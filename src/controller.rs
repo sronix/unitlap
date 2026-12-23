@@ -1,5 +1,8 @@
 //! What a steering strategy sees and returns, and the reference strategy.
 
+use std::error::Error;
+use std::fmt;
+
 use crate::corner::{self, Pose};
 
 /// A steering strategy.
@@ -72,13 +75,51 @@ pub struct Command {
 /// one lookahead distance ahead.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PurePursuit {
-    /// Distance in metres from the nearest centerline point to the target.
+    lookahead: f64,
+}
+
+impl PurePursuit {
+    /// Creates a controller that aims `lookahead` metres past the centerline
+    /// point nearest to the vehicle.
     ///
-    /// It should be positive. Zero and non-finite values give no arc to follow,
-    /// so the run ends with
-    /// [`RunError::InvalidCommand`](crate::RunError::InvalidCommand).
+    /// ```
+    /// use unitlap::PurePursuit;
+    ///
+    /// assert!(PurePursuit::new(4.0).is_ok());
+    /// assert!(PurePursuit::new(-4.0).is_err());
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `lookahead` is not a finite number greater than zero.
+    pub fn new(lookahead: f64) -> Result<Self, InvalidLookahead> {
+        if lookahead.is_finite() && lookahead > 0.0 {
+            Ok(Self { lookahead })
+        } else {
+            Err(InvalidLookahead { lookahead })
+        }
+    }
+}
+
+/// The lookahead given to [`PurePursuit::new`] is not a finite number greater
+/// than zero.
+#[derive(Clone, Copy, Debug)]
+pub struct InvalidLookahead {
+    /// The rejected lookahead in metres.
     pub lookahead: f64,
 }
+
+impl fmt::Display for InvalidLookahead {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "invalid lookahead of {} m: expected a finite number greater than 0",
+            self.lookahead
+        )
+    }
+}
+
+impl Error for InvalidLookahead {}
 
 impl Controller for PurePursuit {
     /// Curvature of the arc that leaves along the current heading and passes
@@ -109,7 +150,8 @@ mod tests {
                 },
                 speed: 10.0,
             };
-            PurePursuit { lookahead: 2.0 }.step(&observation).curvature
+            let mut controller = PurePursuit::new(2.0).expect("valid lookahead");
+            controller.step(&observation).curvature
         };
         for (y, expected) in [(0.0, 0.0), (-1.0, 0.4), (1.0, -0.4)] {
             assert!((curvature_at(y) - expected).abs() < 1e-9, "at y = {y}");

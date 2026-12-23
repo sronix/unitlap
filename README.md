@@ -103,8 +103,10 @@ unitlap = { path = "../unitlap" }
   that is not a finite number ends the run. `simulate` returns an error for both.
   Leaving the road is a result.
 
-`PurePursuit` is the controller used in the experiment below. For the full
-interface, run `cargo doc --locked --no-deps --open`.
+`PurePursuit` is the controller used in the experiment below.
+`PurePursuit::new(2.0)` aims 2 m ahead and returns an error for a distance that is
+not finite and greater than zero. For the full interface, run
+`cargo doc --locked --no-deps --open`.
 
 ## The experiment
 
