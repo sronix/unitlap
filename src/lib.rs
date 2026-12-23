@@ -5,6 +5,10 @@
 //! comes to the road edge. [`PurePursuit`] is the reference controller, and
 //! [`study`] holds the experiment that the `unitlap` command prints.
 //!
+//! [`record`] does the same and keeps every state and steering value. A
+//! [`Recording`] can be saved as a small log, and [`replay`] drives it again
+//! without the controller.
+//!
 //! The course is a 25 m straight, a 90° left turn with a 15 m centerline radius
 //! and a 35 m straight, on a road 4 m wide. The vehicle is a disk with a 0.9 m
 //! radius that starts on the centerline and moves at constant speed.
@@ -13,9 +17,13 @@
 
 mod controller;
 mod corner;
+mod log;
+mod recording;
 mod sim;
 pub mod study;
 
 pub use controller::{Command, Controller, InvalidLookahead, Observation, PurePursuit};
 pub use corner::Pose;
+pub use log::ReplayError;
+pub use recording::{Control, Recording, Sample, record, replay};
 pub use sim::{CONTROL_PERIOD_MS, MAX_DELAY_MS, Outcome, Run, RunError, simulate};

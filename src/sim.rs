@@ -13,12 +13,18 @@ use crate::corner::{self, Pose};
 
 /// Speed of every run made through [`simulate`], in m/s.
 pub const REFERENCE_SPEED: f64 = 11.0;
+/// Speed of the rival controller in the study, in m/s.
+pub const RIVAL_SPEED: f64 = 9.5;
+/// Speeds at which a drive can be replayed.
+pub const SUPPORTED_SPEEDS: [f64; 2] = [REFERENCE_SPEED, RIVAL_SPEED];
 
 /// Bounds the curvature that reaches the steering at a given speed, in m/s².
 const MAX_LATERAL_ACCELERATION: f64 = 10.0;
 
 const CONTROLS_PER_SECOND: usize = 100;
 const TIMEOUT_SECONDS: usize = 15;
+/// Control ticks in the longest run.
+pub const MAX_CONTROLS: usize = TIMEOUT_SECONDS * CONTROLS_PER_SECOND;
 
 /// Milliseconds between control ticks. Steering delays are multiples of it.
 pub const CONTROL_PERIOD_MS: usize = 1000 / CONTROLS_PER_SECOND;

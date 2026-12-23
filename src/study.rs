@@ -30,7 +30,7 @@ const SHORT: Driver = Driver {
 const LONG: Driver = Driver {
     name: "long",
     description: "rival",
-    speed: 9.5,
+    speed: sim::RIVAL_SPEED,
     lookahead: 4.0,
 };
 
