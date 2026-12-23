@@ -5,7 +5,7 @@ use crate::controller::PurePursuit;
 use crate::sim::{self, Outcome, Run};
 
 /// Delays run from zero to this many control periods, inclusive.
-const MAX_DELAY_CONTROLS: usize = 20;
+const MAX_DELAY_CONTROLS: usize = sim::MAX_DELAY_MS / sim::CONTROL_PERIOD_MS;
 
 /// One pure pursuit controller's settings and the names it is reported under.
 #[derive(Debug)]

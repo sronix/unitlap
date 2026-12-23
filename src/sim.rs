@@ -216,7 +216,7 @@ impl Pose {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::controller::PurePursuit;
+    use crate::controller::{Command, PurePursuit};
     use std::f64::consts::FRAC_PI_2;
 
     fn assert_close(actual: f64, expected: f64) {
@@ -239,6 +239,37 @@ mod tests {
         assert_close(pose.x, 15.0);
         assert_close(pose.y, 15.0);
         assert_close(pose.heading, FRAC_PI_2);
+    }
+
+    /// Always requests the same curvature and records its headings.
+    struct Constant {
+        curvature: f64,
+        headings: Vec<f64>,
+    }
+
+    impl Controller for Constant {
+        fn step(&mut self, observation: &Observation) -> Command {
+            self.headings.push(observation.pose.heading);
+            Command {
+                curvature: self.curvature,
+            }
+        }
+    }
+
+    #[test]
+    fn the_curvature_limit_follows_the_speed_in_both_directions() {
+        // 10 m/s² at 10 m/s is a curvature of 0.1, and a tick covers 0.1 m.
+        for (curvature, limited) in [(1.0, 0.1), (-1.0, -0.1)] {
+            let mut controller = Constant {
+                curvature,
+                headings: Vec::new(),
+            };
+            drive(&mut controller, 10.0, 0, SAMPLES_PER_CONTROL).expect("valid commands");
+            assert!(controller.headings.len() > 10);
+            for pair in controller.headings.windows(2) {
+                assert_close(pair[1] - pair[0], limited * 0.1);
+            }
+        }
     }
 
     #[test]
