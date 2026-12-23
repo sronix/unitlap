@@ -43,7 +43,7 @@ fn write_sweep(out: &mut impl Write, sweep: &Sweep) -> io::Result<()> {
     writeln!(
         out,
         "\n{} ({}): {} m/s, {} m lookahead",
-        driver.name, driver.description, driver.controller.speed, driver.controller.lookahead
+        driver.name, driver.description, driver.speed, driver.lookahead
     )?;
     writeln!(out, "  finishes: {}/{}", sweep.finishes(), sweep.runs.len())?;
 
@@ -80,8 +80,8 @@ pub fn write_csv(out: &mut impl Write, study: &Study) -> io::Result<()> {
                 out,
                 "{},{},{},{},{},{:.5},{:.6}",
                 driver.name,
-                driver.controller.speed,
-                driver.controller.lookahead,
+                driver.speed,
+                driver.lookahead,
                 run.delay_ms,
                 run.outcome,
                 run.seconds,

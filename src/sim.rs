@@ -5,32 +5,36 @@
 //! times in seconds and curvatures in 1/metres.
 
 use std::collections::VecDeque;
+use std::error::Error;
 use std::fmt;
 
+use crate::controller::{Controller, Observation};
 use crate::corner::{self, Pose};
 
-/// Bounds the curvature a controller may request at a given speed, in m/s².
+/// Speed of every run made through [`simulate`], in m/s.
+pub const REFERENCE_SPEED: f64 = 11.0;
+
+/// Bounds the curvature that reaches the steering at a given speed, in m/s².
 const MAX_LATERAL_ACCELERATION: f64 = 10.0;
 
 const CONTROLS_PER_SECOND: usize = 100;
 const TIMEOUT_SECONDS: usize = 15;
 
-/// Time between steering updates, and the unit in which delay is counted.
+/// Milliseconds between control ticks. Steering delays are multiples of it.
 pub const CONTROL_PERIOD_MS: usize = 1000 / CONTROLS_PER_SECOND;
-/// Clearance and finish checks per steering update: one every millisecond.
+/// Longest supported steering delay in milliseconds.
+pub const MAX_DELAY_MS: usize = 200;
+/// Clearance and finish checks per control tick: one every millisecond.
 pub const SAMPLES_PER_CONTROL: usize = 10;
 
-/// Aims at the centerline point `lookahead` metres past its own position.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Controller {
-    pub speed: f64,
-    pub lookahead: f64,
-}
-
+/// How a run ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
+    /// The center of the disk reached the end of the course.
     Finish,
+    /// The disk crossed the road edge.
     Exit,
+    /// Neither happened within 15 seconds.
     Timeout,
 }
 
@@ -44,39 +48,135 @@ impl fmt::Display for Outcome {
     }
 }
 
+/// The result of one run.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Run {
+    /// Steering delay in milliseconds.
     pub delay_ms: usize,
+    /// How the run ended.
     pub outcome: Outcome,
-    /// Time at which the outcome was observed.
+    /// Simulated time in seconds at which the outcome was observed.
     pub seconds: f64,
-    /// Smallest sampled distance from the disk to the road edge. Negative once
-    /// the disk has crossed it.
+    /// Smallest sampled distance in metres from the disk to the road edge.
+    /// Negative once the disk has crossed it.
     pub min_clearance: f64,
+}
+
+/// Why a run has no result.
+#[derive(Clone, Copy, Debug)]
+pub enum RunError {
+    /// The delay is not a multiple of [`CONTROL_PERIOD_MS`] from 0 to
+    /// [`MAX_DELAY_MS`].
+    UnsupportedDelay {
+        /// The rejected delay in milliseconds.
+        delay_ms: usize,
+    },
+    /// The controller requested a curvature that is not a finite number.
+    InvalidCommand {
+        /// The rejected curvature.
+        curvature: f64,
+        /// Simulated time of the request in seconds.
+        seconds: f64,
+    },
+}
+
+impl fmt::Display for RunError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::UnsupportedDelay { delay_ms } => write!(
+                f,
+                "unsupported steering delay of {delay_ms} ms: \
+                 expected a multiple of {CONTROL_PERIOD_MS} from 0 to {MAX_DELAY_MS}"
+            ),
+            Self::InvalidCommand { curvature, seconds } => write!(
+                f,
+                "controller requested a curvature of {curvature} at {seconds:.2} s: \
+                 expected a finite number"
+            ),
+        }
+    }
+}
+
+impl Error for RunError {}
+
+/// Drives the corner once at 11 m/s.
+///
+/// The controller is asked for a [`Command`](crate::Command) every
+/// [`CONTROL_PERIOD_MS`]. Each command takes effect `delay_ms` after it was
+/// requested, immediately if that is 0, and the vehicle goes straight until the
+/// first one does. `delay_ms` must be a multiple of [`CONTROL_PERIOD_MS`] from 0
+/// to [`MAX_DELAY_MS`].
+///
+/// Leaving the road and running out of time are results, not errors.
+///
+/// ```
+/// use unitlap::{Outcome, PurePursuit, simulate};
+///
+/// let run = simulate(&mut PurePursuit { lookahead: 2.0 }, 160)?;
+/// assert_eq!(run.outcome, Outcome::Exit);
+///
+/// let run = simulate(&mut PurePursuit { lookahead: 4.0 }, 160)?;
+/// assert_eq!(run.outcome, Outcome::Finish);
+/// # Ok::<(), unitlap::RunError>(())
+/// ```
+///
+/// # Errors
+///
+/// Returns an error if the delay is not supported, without calling the
+/// controller, or as soon as the controller requests a curvature that is not
+/// finite.
+pub fn simulate(
+    controller: &mut (impl Controller + ?Sized),
+    delay_ms: usize,
+) -> Result<Run, RunError> {
+    if delay_ms > MAX_DELAY_MS || !delay_ms.is_multiple_of(CONTROL_PERIOD_MS) {
+        return Err(RunError::UnsupportedDelay { delay_ms });
+    }
+    drive(
+        controller,
+        REFERENCE_SPEED,
+        delay_ms / CONTROL_PERIOD_MS,
+        SAMPLES_PER_CONTROL,
+    )
 }
 
 /// Drives the corner once, applying each steering request `delay_controls`
 /// control periods after it was made. The steering is straight until the first
-/// request arrives.
-pub fn simulate(controller: Controller, delay_controls: usize, samples_per_control: usize) -> Run {
+/// request arrives. The numbers are not checked, so this stays inside the crate.
+pub(crate) fn drive(
+    controller: &mut (impl Controller + ?Sized),
+    speed: f64,
+    delay_controls: usize,
+    samples_per_control: usize,
+) -> Result<Run, RunError> {
     let samples_per_second = CONTROLS_PER_SECOND * samples_per_control;
-    let step = controller.speed / samples_per_second as f64;
+    let step = speed / samples_per_second as f64;
+    let max_curvature = MAX_LATERAL_ACCELERATION / speed.powi(2);
 
     let mut pose = corner::START;
     let mut pending = VecDeque::from(vec![0.0; delay_controls]);
     let mut curvature = 0.0;
     let mut min_clearance = corner::CENTERED_CLEARANCE;
 
-    let result = |outcome, seconds, min_clearance| Run {
-        delay_ms: delay_controls * CONTROL_PERIOD_MS,
-        outcome,
-        seconds,
-        min_clearance,
+    let result = |outcome, seconds, min_clearance| {
+        Ok(Run {
+            delay_ms: delay_controls * CONTROL_PERIOD_MS,
+            outcome,
+            seconds,
+            min_clearance,
+        })
     };
 
     for sample in 0..TIMEOUT_SECONDS * samples_per_second {
         if sample % samples_per_control == 0 {
-            pending.push_back(controller.steer(pose));
+            let requested = controller.step(&Observation { pose, speed }).curvature;
+            if !requested.is_finite() {
+                return Err(RunError::InvalidCommand {
+                    curvature: requested,
+                    seconds: sample as f64 / samples_per_second as f64,
+                });
+            }
+            pending.push_back(requested.clamp(-max_curvature, max_curvature));
             curvature = pending.pop_front().unwrap_or_default();
         }
         pose = pose.advance(step, curvature);
@@ -92,18 +192,6 @@ pub fn simulate(controller: Controller, delay_controls: usize, samples_per_contr
         }
     }
     result(Outcome::Timeout, TIMEOUT_SECONDS as f64, min_clearance)
-}
-
-impl Controller {
-    /// Curvature of the arc that leaves along the current heading and passes
-    /// through the aim point, limited to what the speed allows.
-    fn steer(self, pose: Pose) -> f64 {
-        let (aim_x, aim_y) = corner::target(pose.x, pose.y, self.lookahead);
-        let (dx, dy) = (aim_x - pose.x, aim_y - pose.y);
-        let lateral = dy * pose.heading.cos() - dx * pose.heading.sin();
-        let limit = MAX_LATERAL_ACCELERATION / self.speed.powi(2);
-        (2.0 * lateral / (dx * dx + dy * dy)).clamp(-limit, limit)
-    }
 }
 
 impl Pose {
@@ -128,6 +216,7 @@ impl Pose {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controller::PurePursuit;
     use std::f64::consts::FRAC_PI_2;
 
     fn assert_close(actual: f64, expected: f64) {
@@ -153,43 +242,19 @@ mod tests {
     }
 
     #[test]
-    fn steering_is_limited_in_both_directions() {
-        let controller = Controller {
-            speed: 10.0,
-            lookahead: 2.0,
-        };
-        let steer_at = |y| {
-            controller.steer(Pose {
-                x: -10.0,
-                y,
-                heading: 0.0,
-            })
-        };
-        assert_close(steer_at(0.0), 0.0);
-        assert_close(steer_at(-1.0), 0.1);
-        assert_close(steer_at(1.0), -0.1);
-    }
-
-    #[test]
     fn a_slow_controller_times_out() {
-        let controller = Controller {
-            speed: 1.0,
-            lookahead: 2.0,
-        };
-        let run = simulate(controller, 0, SAMPLES_PER_CONTROL);
+        let mut controller = PurePursuit { lookahead: 2.0 };
+        let run = drive(&mut controller, 1.0, 0, SAMPLES_PER_CONTROL).expect("valid commands");
         assert_eq!(run.outcome, Outcome::Timeout);
         assert_close(run.seconds, 15.0);
     }
 
     #[test]
     fn a_late_first_request_leaves_the_road_at_the_end_of_the_approach() {
-        let controller = Controller {
-            speed: 10.0,
-            lookahead: 4.0,
-        };
+        let mut controller = PurePursuit { lookahead: 4.0 };
         // No request arrives within ten seconds, so the disk drives straight
         // on until x² + 15² = (15 + 1.1)².
-        let run = simulate(controller, 1000, SAMPLES_PER_CONTROL);
+        let run = drive(&mut controller, 10.0, 1000, SAMPLES_PER_CONTROL).expect("valid commands");
         let expected = (25.0 + (16.1_f64.powi(2) - 15.0_f64.powi(2)).sqrt()) / 10.0;
         assert_eq!(run.delay_ms, 10_000);
         assert_eq!(run.outcome, Outcome::Exit);

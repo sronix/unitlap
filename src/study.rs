@@ -1,47 +1,44 @@
 //! The fixed experiment: three controllers, each at 21 steering delays, and the
 //! comparison of two of them with the third.
 
-use crate::sim::{self, Controller, Outcome, Run};
+use crate::controller::PurePursuit;
+use crate::sim::{self, Outcome, Run};
 
 /// Delays run from zero to this many control periods, inclusive.
 const MAX_DELAY_CONTROLS: usize = 20;
 
-/// One controller's settings and the names it is reported under.
+/// One pure pursuit controller's settings and the names it is reported under.
 #[derive(Debug)]
 pub struct Driver {
     /// Short name, as in the CSV output.
     pub name: &'static str,
     /// How the driver relates to the others.
     pub description: &'static str,
-    /// The simulated controller.
-    pub controller: Controller,
+    /// Constant speed in m/s.
+    pub speed: f64,
+    /// Lookahead distance in metres.
+    pub lookahead: f64,
 }
 
 const SHORT: Driver = Driver {
     name: "short",
     description: "original",
-    controller: Controller {
-        speed: 11.0,
-        lookahead: 2.0,
-    },
+    speed: sim::REFERENCE_SPEED,
+    lookahead: 2.0,
 };
 
 const LONG: Driver = Driver {
     name: "long",
     description: "rival",
-    controller: Controller {
-        speed: 9.5,
-        lookahead: 4.0,
-    },
+    speed: 9.5,
+    lookahead: 4.0,
 };
 
 const REVISED: Driver = Driver {
     name: "revised",
     description: "original with longer lookahead",
-    controller: Controller {
-        speed: 11.0,
-        lookahead: 4.0,
-    },
+    speed: sim::REFERENCE_SPEED,
+    lookahead: 4.0,
 };
 
 /// All runs of the experiment.
@@ -102,10 +99,15 @@ impl Study {
 
 impl Sweep {
     fn run(driver: Driver, samples_per_control: usize) -> Self {
+        let run = |delay| {
+            let mut controller = PurePursuit {
+                lookahead: driver.lookahead,
+            };
+            sim::drive(&mut controller, driver.speed, delay, samples_per_control)
+                .expect("the study's lookaheads give finite commands")
+        };
         Self {
-            runs: (0..=MAX_DELAY_CONTROLS)
-                .map(|delay| sim::simulate(driver.controller, delay, samples_per_control))
-                .collect(),
+            runs: (0..=MAX_DELAY_CONTROLS).map(run).collect(),
             driver,
         }
     }
