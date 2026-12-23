@@ -1,10 +1,10 @@
 mod report;
-mod sim;
-mod study;
 
 use std::ffi::OsString;
 use std::io::{self, BufWriter, Write};
 use std::process::ExitCode;
+
+use unitlap::study::Study;
 
 const HELP: &str = "\
 Reproduce a steering delay failure in one simulated corner.
@@ -79,8 +79,8 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Mode, String> {
 
 fn write_mode(mode: &Mode, mut out: impl Write) -> io::Result<()> {
     match mode {
-        Mode::Summary => report::write_summary(&mut out, &study::run())?,
-        Mode::Csv => report::write_csv(&mut out, &study::run())?,
+        Mode::Summary => report::write_summary(&mut out, &Study::run())?,
+        Mode::Csv => report::write_csv(&mut out, &Study::run())?,
         Mode::Help => out.write_all(HELP.as_bytes())?,
     }
     out.flush()
