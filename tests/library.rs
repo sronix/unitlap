@@ -182,3 +182,10 @@ fn fresh_controllers_repeat_their_runs_exactly() {
         }
     }
 }
+
+#[test]
+fn the_readme_shows_the_example_as_it_is() {
+    let readme = include_str!("../README.md");
+    let example = include_str!("../examples/damped.rs");
+    assert!(readme.contains(&format!("```rust\n{example}```\n")));
+}

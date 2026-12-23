@@ -5,7 +5,7 @@ UnitLap tests autonomous racing controllers in simulation.
 This first version reproduces one failure. A simulated controller finishes a
 corner when its steering is delayed by 150 ms and leaves the road at 160 ms. At
 the same speed and the same 160 ms delay, a controller that looks farther ahead
-finishes.
+finishes. You can also drive the corner with your own controller in Rust.
 
 ## Run it
 
@@ -36,6 +36,75 @@ its output could not be written. There are two exceptions:
 - If standard output is already closed when the program starts (`>&-` in a Unix
   shell), the Rust runtime replaces it with `/dev/null`. The output is discarded
   and the status is 0.
+
+## Write a controller
+
+A controller is any type that implements `Controller`. This one aims 2 m ahead,
+like the controller that fails at 160 ms, but it remembers its previous error and
+reacts to the change:
+
+```rust
+use unitlap::{Command, Controller, Observation, RunError, simulate};
+
+/// Aims as close as the failing controller but damps its corrections.
+struct Damped {
+    previous_error: Option<f64>,
+}
+
+impl Controller for Damped {
+    fn step(&mut self, observation: &Observation) -> Command {
+        let pose = observation.pose;
+        let (x, y) = observation.target(2.0);
+        let error = (y - pose.y).atan2(x - pose.x) - pose.heading;
+        let change = error - self.previous_error.unwrap_or(error);
+        self.previous_error = Some(error);
+        Command {
+            curvature: error + 10.0 * change,
+        }
+    }
+}
+
+fn main() -> Result<(), RunError> {
+    for delay_ms in [0, 150, 160, 200] {
+        let mut controller = Damped {
+            previous_error: None,
+        };
+        let run = simulate(&mut controller, delay_ms)?;
+        println!(
+            "{delay_ms} ms: {} at {:.3} s, minimum clearance {:.3} m",
+            run.outcome, run.seconds, run.min_clearance
+        );
+    }
+    Ok(())
+}
+```
+
+It finishes at all four delays. Run it from this repository:
+
+```sh
+cargo run --locked --example damped
+```
+
+To write your own, add a file next to `examples/damped.rs`, or depend on a local
+copy of this repository from another package:
+
+```toml
+[dependencies]
+unitlap = { path = "../unitlap" }
+```
+
+`simulate` drives the corner once at 11 m/s and calls `step` every 10 ms:
+
+- **It receives** the position, heading and speed, and can ask for the centerline
+  point any distance ahead with `target`. It is not told the steering delay.
+- **It returns** a path curvature in 1/m, positive to the left. The simulation
+  applies the same limit and delay to every controller.
+- **Errors:** the delay must be a multiple of 10 ms from 0 to 200 ms. A curvature
+  that is not a finite number ends the run. `simulate` returns an error for both.
+  Leaving the road is a result.
+
+`PurePursuit` is the controller used in the experiment below. For the full
+interface, run `cargo doc --locked --no-deps --open`.
 
 ## The experiment
 
@@ -91,8 +160,11 @@ CI runs these on pull requests to `main`:
 cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --all-targets
+cargo test --locked --doc
+RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
 ```
 
 The tests fix all 63 outcomes and the times around the first failure. They also
 repeat the sweep with position checks every 0.5 ms, which must keep every outcome
-and move no time by 1 ms or more.
+and move no time by 1 ms or more. `tests/library.rs` uses only the public
+interface.
