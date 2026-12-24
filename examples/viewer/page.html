@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>UnitLap drive comparison</title>
+<!-- Printed by examples/viewer. Change its files, not this one. -->
+<style>
+{{style}}</style>
+</head>
+<body>
+<noscript>This page needs JavaScript to show the drives.</noscript>
+<main>
+  <header>
+    <h1>UnitLap</h1>
+    <div id="setup">
+      <fieldset id="tracks">
+        <legend class="spoken">Track</legend>
+      </fieldset>
+      <div class="delay">
+        <p><label for="delay">Steering delay</label> <b id="delay-value"></b></p>
+        <input id="delay" type="range" min="0" autocomplete="off">
+        <div class="strip a"><span class="key a" aria-hidden="true"><b></b></span><span class="spoken"></span><div class="marks" aria-hidden="true"></div></div>
+        <div class="strip b"><span class="key b" aria-hidden="true"><b></b></span><span class="spoken"></span><div class="marks" aria-hidden="true"></div></div>
+      </div>
+    </div>
+    <p class="spoken" id="selection" role="status"></p>
+  </header>
+
+  <section id="runs" aria-label="Plans"></section>
+
+  <section id="values">
+    <table>
+      <caption>At <b class="elapsed"></b> s</caption>
+      <thead>
+        <tr>
+          <td></td>
+          <th scope="col"><span class="key a"><svg viewBox="0 0 30 14" aria-hidden="true"><path class="trace a" d="M0 7H30"/><circle class="disk" cx="15" cy="7" r="5"/></svg><b></b></span></th>
+          <th scope="col"><span class="key b"><svg viewBox="0 0 30 14" aria-hidden="true"><path class="trace b" d="M0 7H30"/><circle class="disk" cx="15" cy="7" r="5"/></svg><b></b></span></th>
+          <th scope="col" id="difference"></th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr data-row="state"><th scope="row">State</th><td class="a"></td><td class="b"></td><td></td></tr>
+        <tr data-row="clearance"><th scope="row">Clearance</th><td class="a"><span></span> <small></small></td><td class="b"><span></span> <small></small></td><td class="difference"><span></span> <small></small></td></tr>
+        <tr data-row="requested"><th scope="row">Requested curvature <small>1/m</small></th><td class="a"></td><td class="b"></td><td></td></tr>
+        <tr data-row="applied"><th scope="row">Applied curvature <small>1/m</small></th><td class="a"></td><td class="b"></td><td class="difference"></td></tr>
+        <tr data-row="delay"><th scope="row">Steering delay <small>ms</small></th><td class="a"></td><td class="b"></td><td></td></tr>
+        <tr data-row="speed"><th scope="row">Speed <small>m/s</small></th><td class="a"></td><td class="b"></td><td></td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="chart" aria-label="Measurements over time">
+    <div id="plots">
+      <h2>Clearance to the road edge <small>m</small><span class="legend"><span class="key a"><svg viewBox="0 0 30 14" aria-hidden="true"><path class="trace a" d="M0 7H30"/><circle class="disk" cx="15" cy="7" r="5"/></svg><b></b></span> <span class="key b"><svg viewBox="0 0 30 14" aria-hidden="true"><path class="trace b" d="M0 7H30"/><circle class="disk" cx="15" cy="7" r="5"/></svg><b></b></span></span></h2>
+      <div class="plot clearance" role="img" aria-label="Clearance of both runs over time">
+        <span class="scale-label" style="top:15.87%">1.0</span>
+        <span class="scale-label" style="top:55.56%">0.5</span>
+        <span class="scale-label" style="top:95.24%">0</span>
+        <svg class="off-road"><defs><pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><path d="M0 0V5"/></pattern></defs><rect width="100%" height="100%" fill="url(#hatch)"/></svg>
+        <svg class="traces" preserveAspectRatio="none">
+          <path class="hair" d="M0-1000H15000M0-500H15000"/>
+          <path class="edge" d="M0 0H15000"/>
+          <path class="trace a"/>
+          <path class="trace b"/>
+        </svg>
+        <span class="edge-label">Road edge</span>
+        <div class="moving">
+          <svg class="mark a" viewBox="-6 -6 12 12"><path/></svg>
+          <svg class="mark b" viewBox="-6 -6 12 12"><path/></svg>
+          <i class="cursor"></i>
+          <i class="dot a"></i>
+          <i class="dot b"></i>
+        </div>
+      </div>
+      <h2>Applied curvature <small>1/m, left is positive</small></h2>
+      <div class="plot steering" role="img" aria-label="Applied curvature of both runs over time">
+        <span class="scale-label" style="top:8.33%">+0.1</span>
+        <span class="scale-label" style="top:50%">0</span>
+        <span class="scale-label" style="top:91.67%">−0.1</span>
+        <svg class="traces" preserveAspectRatio="none">
+          <path class="hair" d="M0-1000H15000M0 0H15000M0 1000H15000"/>
+          <path class="trace a"/>
+          <path class="trace b"/>
+        </svg>
+        <div class="moving"><i class="cursor"></i></div>
+      </div>
+    </div>
+    <div id="axis" aria-hidden="true"></div>
+  </section>
+
+  <section id="transport" aria-label="Playback">
+    <input id="timeline" type="range" min="0" step="1" value="0" autocomplete="off" aria-label="Time">
+    <p class="clock"><b class="elapsed"></b> <span>of <span class="duration"></span> s</span></p>
+    <div class="buttons">
+      <button id="play" type="button">Play</button>
+      <button id="restart" type="button">Restart</button>
+      <button id="back" type="button" aria-label="Back 100 milliseconds">−100 ms</button>
+      <button id="forward" type="button" aria-label="Forward 100 milliseconds">+100 ms</button>
+    </div>
+    <label class="rate"><span>Playback</span>
+      <select id="rate" autocomplete="off">
+        <option value="1" selected>1×</option>
+        <option value="0.5">0.5×</option>
+        <option value="0.25">0.25×</option>
+        <option value="0.1">0.1×</option>
+      </select>
+    </label>
+  </section>
+</main>
+
+<template id="run">
+  <article>
+    <div class="heading">
+      <h2><svg viewBox="0 0 34 16" aria-hidden="true"><path class="trace" d="M0 8H34"/><circle class="disk" cx="17" cy="8" r="6"/></svg><b></b> <span></span></h2>
+      <div class="jumps"></div>
+    </div>
+    <div class="views">
+      <div class="view">
+        <svg class="plan" role="img">
+          <g class="course"><path class="border"/><path class="road"/><path class="center"/></g>
+          <g class="lines"></g>
+          <g class="scale"><path d="M0-4V0H100V-4"/><g class="fixed"><text y="-9">10 m</text></g></g>
+          <path class="trace a"/><path class="trace b"/>
+          <circle class="disk" r="9"/>
+          <g class="end"><path class="fixed"/></g>
+        </svg>
+      </div>
+      <div class="view framed">
+        <svg class="close-up" viewBox="-40 -40 80 80" role="img" aria-label="Close-up of the vehicle on the road">
+          <g class="world">
+            <g class="course"><path class="border"/><path class="road"/><path class="center"/></g>
+            <g class="lines"></g>
+            <path class="trace a"/><path class="trace b"/>
+            <circle class="disk" r="9"/>
+            <g class="end"><path class="fixed"/></g>
+          </g>
+        </svg>
+        <span class="ruler" aria-hidden="true"><i></i>1 m</span>
+        <span class="held"></span>
+      </div>
+    </div>
+  </article>
+</template>
+<template id="line"><svg><g>
+  <g class="bar"><path class="across" d="M0-20V20"/><path class="checks" d="M-2.5-20V20M2.5-15V20"/></g>
+  <g class="label"><g class="fixed"><circle r="9"/><text></text></g></g>
+</g></svg></template>
+<template id="jump"><button type="button"><svg class="mark" viewBox="-6 -6 12 12" aria-hidden="true"><path/></svg><span class="spoken"></span><span class="label"></span> <b></b><span class="spoken progress"></span></button></template>
+<template id="track"><label><input type="radio" name="track" autocomplete="off"><span></span></label></template>
+<template id="mark"><svg class="mark" viewBox="-6 -6 12 12"><path/></svg></template>
+<template id="course-name"><p id="course-name"></p></template>
+
+<script id="data" type="application/json">{{data}}</script>
+<script>
+{{model}}</script>
+<script>
+{{page}}</script>
+</body>
+</html>
