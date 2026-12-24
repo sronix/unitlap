@@ -2,7 +2,7 @@
 
 // What the page shows at a given time, without touching the document. Nothing is
 // simulated here: every value is looked up in the measurements. Times are whole
-// milliseconds, positions and clearances whole millimetres.
+// milliseconds and lengths whole millimetres. Clearances under one have more digits.
 
 const TICK_MS = 10;
 
@@ -52,7 +52,7 @@ function moments(drive) {
   if (drive.outcome !== "exit") {
     list.push({
       kind: "lowest", label: "Lowest", spoken: `Lowest clearance at ${seconds(drive.lowest)} s,`,
-      time: drive.lowest, value: `${metres(drive.clearance[drive.lowest])} m`,
+      time: drive.lowest, value: reading(drive.clearance[drive.lowest]).join(" "),
     });
   }
   const label = capitalized(drive.outcome);
@@ -65,6 +65,15 @@ function moments(drive) {
 const capitalized = (text) => text[0].toUpperCase() + text.slice(1);
 const seconds = (time) => (time / 1000).toFixed(3);
 const metres = (length) => (length < 0 ? "−" : "") + (Math.abs(length) / 1000).toFixed(3);
+
+// A clearance and its unit: metres, or millimetres where metres would hide the digits.
+function reading(length) {
+  const size = Math.abs(length);
+  if (size === 0 || size >= 1) return [metres(length), "m"];
+  const text = size.toFixed(3);
+  return [(length < 0 ? "−" : "") + (text === "0.000" ? size.toExponential(0) : text), "mm"];
+}
+
 const signed = (text) => (/^−|^0\.000$/.test(text) ? text : `+${text}`);
 
 // Three decimals, or an exponent for requests too long for the table.
@@ -75,11 +84,16 @@ function curvature(value) {
 }
 
 // Second run minus first. A held value belongs to another time, so then there is none.
+// Most clearances are whole millimetres, and then their difference is no finer.
 function differences(pair, time) {
-  if (pair.some((drive) => time > drive.end)) return { clearance: "–", applied: "–" };
+  if (pair.some((drive) => time > drive.end)) return { clearance: ["–", ""], applied: "–" };
   const [a, b] = pair;
+  const clearances = pair.map((drive) => clearanceAt(drive, time));
+  const change = clearances[1] - clearances[0];
+  const isFine = clearances.every((length) => Math.abs(length) < 1);
+  const [number, unit] = reading(isFine ? change : Math.round(change));
   return {
-    clearance: signed(metres(clearanceAt(b, time) - clearanceAt(a, time))),
+    clearance: [signed(number), unit],
     applied: curvature(steeringAt(b, time).applied - steeringAt(a, time).applied),
   };
 }

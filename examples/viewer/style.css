@@ -125,6 +125,8 @@ thead td { width: 38% }
 tbody th { padding-left: 0; text-align: left; line-height: 1.2 }
 [data-row=state] :is(th, td) { height: 41px; font-size: 12px; line-height: 16px; vertical-align: top }
 [data-row=clearance] td { font-size: 22px; line-height: 1.1; font-weight: 700; letter-spacing: -.4px }
+/* The unit has its own line, so that a change from m to mm moves nothing. */
+[data-row=clearance] small { display: block; height: 14px; line-height: 14px; letter-spacing: 0 }
 [data-row=clearance] .a { color: var(--original) }
 [data-row=clearance] .b { color: var(--revised) }
 [data-row=clearance] .difference { font-size: 15px; font-weight: 400; letter-spacing: 0 }

@@ -9,6 +9,10 @@
   const setText = (element, text) => {
     if (element.textContent !== text) element.textContent = text;
   };
+  const setReading = (cell, [number, unit]) => {
+    setText(find("span", cell), number);
+    setText(find("small", cell), unit);
+  };
   const place = (element, [x, y]) => element.setAttribute("transform", `translate(${x} ${y})`);
 
   // How a drive ended, on a grid from -5 to 5.
@@ -145,7 +149,7 @@
         const steering = steeringAt(drive, time);
         const isHeld = time > drive.end;
         setText(cells.state, stateAt(drive, time));
-        setText(cells.clearance, metres(clearanceAt(drive, time)));
+        setReading(cells.clearance, reading(clearanceAt(drive, time)));
         setText(cells.requested, curvature(steering.requested));
         setText(cells.applied, curvature(steering.applied));
         setText(find(".held", root), isHeld ? `Held at ${seconds(drive.end)} s` : "");
@@ -168,7 +172,7 @@
   function show(time, isPlaying) {
     runs.forEach((run) => run.show(time));
     const difference = differences(pair, time);
-    setText(find('[data-row="clearance"] .difference'), difference.clearance);
+    setReading(find('[data-row="clearance"] .difference'), difference.clearance);
     setText(find('[data-row="applied"] .difference'), difference.applied);
     findAll(".elapsed").forEach((element) => setText(element, seconds(time)));
     findAll(".cursor").forEach((cursor) => {

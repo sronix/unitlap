@@ -62,8 +62,8 @@ fn course(track: Track) -> String {
     )
 }
 
-/// One drive. Lengths are whole millimetres and times whole milliseconds. Curvatures
-/// have every digit.
+/// One drive. Times are whole milliseconds and lengths whole millimetres, except for
+/// clearances under one. Curvatures have every digit.
 pub fn drive(recording: &Recording) -> String {
     let (run, samples) = (recording.run(), recording.samples());
     let end = samples.len() - 1;
@@ -100,12 +100,14 @@ fn millimetres(metres: f64) -> i64 {
     (metres * 1000.0).round() as i64
 }
 
-/// Rounds to whole millimetres, but keeps a disk that is over the edge over it: a
-/// negative clearance is at least one millimetre.
-pub fn clearance(metres: f64) -> i64 {
-    match millimetres(metres) {
-        0 if metres < 0.0 => -1,
-        rounded => rounded,
+/// Millimetres: whole ones, or every digit where the disk is less than one from the
+/// edge. There rounding would hide on which side of it the disk is, or by how much.
+pub fn clearance(metres: f64) -> String {
+    let precise = metres * 1000.0;
+    if precise != 0.0 && precise.abs() < 1.0 {
+        exact(precise)
+    } else {
+        millimetres(metres).to_string()
     }
 }
 

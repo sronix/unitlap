@@ -7,7 +7,7 @@ import vm from "node:vm";
 
 const names = [
   "endOf", "openingTime", "positionAt", "clearanceAt", "steeringAt", "stateAt", "moments", "metres",
-  "seconds", "curvature", "differences", "drivenPath", "clearancePath", "steeringPath", "axisTimes",
+  "reading", "seconds", "curvature", "differences", "drivenPath", "clearancePath", "steeringPath", "axisTimes",
   "seekOn", "createPlayer",
 ];
 const source = readFileSync(new URL("model.js", import.meta.url), "utf8");
@@ -17,7 +17,7 @@ const model = vm.runInThisContext(`(() => {${source}\nreturn { ${names.join(", "
 const exit = {
   delay: 10, speed: 11, outcome: "exit", end: 23, lowest: 23, checkpoints: [],
   x: [0, 100, 200, 230], y: [0, 0, 10, 40],
-  clearance: Array.from({ length: 24 }, (_, time) => (time === 23 ? -1 : 22 - time)),
+  clearance: Array.from({ length: 24 }, (_, time) => (time === 23 ? -0.8125 : 22 - time)),
   requested: [0.25, -0.5, 1.7976931348623157e308], applied: [0, 0.25, -0.125],
 };
 // Ends at 40 ms, exactly on a tick that has no request.
@@ -55,7 +55,7 @@ test("a run that ended is marked as held", () => {
   assert.equal(model.stateAt(exit, 22), "driving");
   assert.equal(model.stateAt(exit, 23), "exit at 0.023\u00a0s");
   assert.equal(model.stateAt(exit, 24), "exit at 0.023\u00a0s, held");
-  assert.equal(model.clearanceAt(exit, 24), -1);
+  assert.equal(model.clearanceAt(exit, 24), -0.8125);
 });
 
 test("the pair opens at the first exit and lasts until the later end", () => {
@@ -94,17 +94,39 @@ test("numbers have a fixed form and never a negative zero", () => {
     ["+1.23e3", "−1.80e308", "+1.80e308"]);
 });
 
+test("clearances under a millimetre are given in millimetres", () => {
+  const shown = (length) => model.reading(length).join(" ");
+  assert.deepEqual([1079, 1, 0, -0, -1, -12].map(shown),
+    ["1.079 m", "0.001 m", "0.000 m", "0.000 m", "−0.001 m", "−0.012 m"]);
+  assert.deepEqual([0.158, -0.8106606, -0.119445, -0.279238, 0.9999].map(shown),
+    ["0.158 mm", "−0.811 mm", "−0.119 mm", "−0.279 mm", "1.000 mm"]);
+  // Too little for three decimals, but not zero.
+  assert.deepEqual([-0.0004, 2e-9, -5e-324].map(shown), ["−4e-4 mm", "2e-9 mm", "−5e-324 mm"]);
+});
+
 test("a difference needs two values from the same time", () => {
-  assert.deepEqual(model.differences(pair, 20), { clearance: "+1.006", applied: "+0.175" });
-  assert.deepEqual(model.differences(pair, 23), { clearance: "+1.012", applied: "+0.175" });
-  assert.deepEqual(model.differences(pair, 24), { clearance: "–", applied: "–" });
+  assert.deepEqual(model.differences(pair, 20), { clearance: ["+1.006", "m"], applied: "+0.175" });
+  // 1011 mm and -0.8125 mm, to a whole millimetre because the first is not finer.
+  assert.deepEqual(model.differences(pair, 23), { clearance: ["+1.012", "m"], applied: "+0.175" });
+  assert.deepEqual(model.differences(pair, 24), { clearance: ["–", ""], applied: "–" });
+});
+
+test("a difference is only as fine as both of its values", () => {
+  const between = (a, b) => {
+    const drives = [a, b].map((length) => ({ ...finish, clearance: Array(41).fill(length) }));
+    return model.differences(drives, 0).clearance.join(" ");
+  };
+  assert.equal(between(0.158, -0.811), "−0.969 mm");
+  assert.equal(between(0.5, 0.5), "0.000 m");
+  assert.equal(between(1, 0.75), "0.000 m");
+  assert.equal(between(2, -0.75), "−0.003 m");
 });
 
 test("paths have every measurement and end with the drive", () => {
   assert.equal(model.drivenPath(exit), "M0 0L1 0L2 -0.1L2.3 -0.4");
   const points = model.clearancePath(exit).slice(1).split("L");
   assert.equal(points.length, 24);
-  assert.deepEqual([points[0], points[22], points[23]], ["0 -22", "22 0", "23 1"]);
+  assert.deepEqual([points[0], points[22], points[23]], ["0 -22", "22 0", "23 0.8125"]);
   // Steps, and no point where nothing changes.
   assert.equal(model.steeringPath(exit), "M0 0.0H10V-2500.0H20V1250.0H23");
   assert.equal(model.steeringPath(finish), "M0 0.0H10V-500.0H30V-1000.0H40");

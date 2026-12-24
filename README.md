@@ -411,15 +411,17 @@ status is not 0. The shell has emptied the output file by then.
 - **Times** are whole milliseconds, as recorded.
 - **Positions** are rounded to 1 mm, one every 10 ms and one at the end. The disk moves in a
   straight line between them.
-- **Clearance** is there for every millisecond, rounded to 1 mm. A disk that is
-  over the edge by less than half of that shows -0.001 m, so an exit never reads as zero.
+- **Clearance** is there for every millisecond, in metres rounded to 1 mm. Under 1 mm it is
+  in millimetres with three decimals, so an exit by a fraction of a millimetre shows how
+  far it is over the edge and never reads as zero. The difference between the runs is that of
+  these rounded values, so it can be 1 mm off.
 - **Curvature** is the value at the current control tick and never a value between two. The
   page contains every digit and shows three decimals, or an exponent from 1000 1/m on.
-- **After the end** of the shorter drive its last values stay and are marked as held. There
-  is no difference between the runs from then on.
+- **After the end** of the shorter drive its last values stay and are marked as held. The
+  difference column shows dashes from then on.
 
-The scripts look up values and simulate nothing. The page needs JavaScript and a browser
-from 2024 or later. It shows two drives at a time and only the built-in tracks.
+The scripts look up values and simulate nothing. The page needs JavaScript. It shows two
+drives at a time and only the built-in tracks.
 
 ## The experiment
 

@@ -54,7 +54,9 @@ fn assert_shows(json: &str, recording: &Recording) {
     let shown = numbers(json, "clearance");
     assert_eq!(shown.len(), samples.len());
     for (shown, sample) in shown.iter().zip(samples) {
-        assert!((shown / 1000.0 - sample.clearance).abs() < 0.001);
+        let precise = sample.clearance * 1000.0;
+        let tolerance = if precise.abs() < 1.0 { 0.0 } else { 0.500_001 };
+        assert!((shown - precise).abs() <= tolerance, "{shown}: {sample:?}");
         assert_eq!(*shown < 0.0, sample.clearance < 0.0, "{sample:?}");
     }
     let lowest: usize = field(json, "lowest").parse().expect("a time");
@@ -134,19 +136,31 @@ fn an_early_exit_keeps_the_checkpoints_it_reached() {
 }
 
 #[test]
-fn a_negative_clearance_never_reads_as_zero() {
+fn clearances_under_a_millimetre_keep_their_digits() {
+    let shown = |metres: f64| -> f64 { clearance(metres).parse().expect("a number") };
     assert_eq!(
-        [1.1, 0.0015, 0.0004, 0.0, -0.0].map(clearance),
-        [1100, 2, 0, 0, 0]
+        [
+            1.1, 0.0016, 0.0014, 0.001, 0.0, -0.0, -0.001, -0.0014, -0.0016
+        ]
+        .map(shown),
+        [1100.0, 2.0, 1.0, 1.0, 0.0, 0.0, -1.0, -1.0, -2.0]
     );
-    assert_eq!(
-        [-f64::MIN_POSITIVE, -0.0001, -0.0014, -0.0016].map(clearance),
-        [-1, -1, -1, -2]
-    );
-    // This exit is only 0.12 mm past the edge.
-    let recording = record(Track::SBend, 2.0, 160);
-    assert!(recording.run().min_clearance > -0.0005);
-    assert_eq!(numbers(&drive(&recording), "clearance").last(), Some(&-1.0));
+    assert_eq!([0.0004, -0.0009].map(shown), [0.4, -0.9]);
+    // However little a disk is over the edge, it never reads as zero.
+    assert!(shown(-f64::from_bits(1)) < 0.0);
+
+    let last = |track, lookahead, delay_ms| {
+        let shown = numbers(&drive(&record(track, lookahead, delay_ms)), "clearance");
+        [shown[shown.len() - 2], shown[shown.len() - 1]]
+    };
+    let assert_near = |shown: f64, expected: f64| {
+        assert!((shown - expected).abs() < 5e-4, "{shown} is not {expected}");
+    };
+    let [before, exit] = last(Track::LeftCorner, 2.0, 160);
+    assert_near(before, 0.158);
+    assert_near(exit, -0.811);
+    assert_near(last(Track::SBend, 2.0, 160)[1], -0.119);
+    assert_near(last(Track::Oval, 4.0, 200)[1], -0.279);
 }
 
 // Offsets in a log, which `Recording::to_log` documents.
