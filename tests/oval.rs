@@ -87,10 +87,33 @@ fn targets_wrap_around_the_lap_in_both_directions() {
             assert_near(found, expected, &case);
         }
     }
-    // Both zeros are the same place beside the right turn.
+    // Both zeros are the same place beside the first turn.
     for y in [-0.0, 0.0, 15.0] {
         assert_eq!(target((-0.0, y), 1.0), target((0.0, y), 1.0));
         assert_eq!(target((y, -0.0), 1.0), target((y, 0.0), 1.0));
+    }
+}
+
+/// A distance this long has no room for the position, so whole laps have to go before
+/// the position is added.
+#[test]
+fn many_whole_laps_lead_back_to_the_same_point() {
+    for (position, nearest) in [
+        ((-20.0, 0.0), (-20.0, 0.0)),
+        ((-22.5, 0.0), (-22.5, 0.0)),
+        ((-30.0, 1.0), (-30.0, 0.0)),
+        ((1.0, 15.0), (0.0, 15.0)),
+        ((-30.0, 31.0), (-30.0, 30.0)),
+        ((-51.0, 15.0), (-50.0, 15.0)),
+    ] {
+        for exponent in [0, 10, 50, 52, 900] {
+            // Scaling by a power of two is exact.
+            let laps = LAP * 2.0_f64.powi(exponent);
+            for lookahead in [laps, -laps] {
+                let case = format!("{position:?} + {lookahead} m");
+                assert_near(target(position, lookahead), nearest, &case);
+            }
+        }
     }
 }
 

@@ -11,9 +11,9 @@ use super::{Passed, ROAD_HALF_WIDTH, RoadPosition, START, locate_on_circle, turn
 
 /// Radius of both turns, and the height of their centers above the lower straight.
 const RADIUS: f64 = 15.0;
-/// Where the straights meet the right turn, and its center.
+/// Where the straights meet the first turn, on the right, and its center.
 const RIGHT: f64 = -15.0;
-/// Where the straights meet the left turn, and its center.
+/// Where the straights meet the second turn, on the left, and its center.
 const LEFT: f64 = -35.0;
 /// Height of the upper straight.
 const TOP: f64 = 2.0 * RADIUS;
@@ -24,6 +24,18 @@ const UPPER_STRAIGHT: f64 = RIGHT_TURN + PI * RADIUS;
 const LEFT_TURN: f64 = UPPER_STRAIGHT + RIGHT - LEFT;
 const HOME_STRAIGHT: f64 = LEFT_TURN + PI * RADIUS;
 const LAP: f64 = HOME_STRAIGHT + START.x - LEFT;
+
+/// The part of a signed distance that is left after all whole laps.
+///
+/// Adding a position to a very long distance would round the position away, so the
+/// laps have to go first.
+pub fn without_whole_laps(distance: f64) -> f64 {
+    if distance.abs() < LAP {
+        distance
+    } else {
+        distance % LAP
+    }
+}
 
 /// A point of the centerline, any number of laps ahead of the start or behind it.
 pub fn centerline(distance: f64) -> (f64, f64) {

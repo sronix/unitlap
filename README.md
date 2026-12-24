@@ -256,9 +256,9 @@ are in metres; the vehicle starts along +x, and +y is to its left.
 
 | Gate | Where | Center | Direction |
 | --- | --- | --- | --- |
-| Checkpoint 1 | halfway around the right turn | (0, 15) | +y |
+| Checkpoint 1 | halfway around the first turn | (0, 15) | +y |
 | Checkpoint 2 | halfway along the upper straight | (-25, 30) | -x |
-| Checkpoint 3 | halfway around the left turn | (-50, 15) | -y |
+| Checkpoint 3 | halfway around the second turn | (-50, 15) | -y |
 | Finish | the start line | (-25, 0) | +x |
 
 `cargo run --locked --example lap` records a lap with the 4 m lookahead and 160 ms of

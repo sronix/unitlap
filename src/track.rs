@@ -4,9 +4,9 @@
 //! each the first arc starts at the origin, where the road points along +x. The
 //! closed one is in [`oval`].
 //!
-//! On the open tracks only left turns that start at the origin are worked out here. The right corner
-//! is a mirrored left one. The S-bend is its own first half, up to the point where
-//! the arcs meet, followed by the same half turned by 180 degrees.
+//! On the open tracks only left turns that start at the origin are worked out here.
+//! The right corner is a mirrored left one. The S-bend is its own first half, up to
+//! the point where the arcs meet, followed by the same half turned by 180 degrees.
 
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, SQRT_2};
 use std::fmt;
@@ -96,9 +96,9 @@ pub enum Track {
     ///
     /// | Gate | Center | Direction |
     /// | --- | --- | --- |
-    /// | 1, halfway around the right turn | `(0, 15)` | +y |
+    /// | 1, halfway around the first turn | `(0, 15)` | +y |
     /// | 2, halfway along the upper straight | `(-25, 30)` | -x |
-    /// | 3, halfway around the left turn | `(-50, 15)` | -y |
+    /// | 3, halfway around the second turn | `(-50, 15)` | -y |
     /// | Finish, the start line | `(-25, 0)` | +x |
     ///
     /// Each gate runs across the road from edge to edge. It counts when the center of
@@ -138,6 +138,10 @@ impl Track {
 
     /// The centerline point `lookahead` metres past the one nearest to a position.
     pub(crate) fn target(self, x: f64, y: f64, lookahead: f64) -> (f64, f64) {
+        let lookahead = match self {
+            Self::Oval => oval::without_whole_laps(lookahead),
+            Self::LeftCorner | Self::RightCorner | Self::SBend => lookahead,
+        };
         self.centerline(self.locate(x, y).distance + lookahead)
     }
 

@@ -121,10 +121,14 @@ impl PurePursuit {
     /// Creates a controller that aims `lookahead` metres past the centerline
     /// point nearest to the vehicle.
     ///
-    /// On [`Track::Oval`] a lookahead of exactly one lap, or several, leads back to
-    /// that nearest point. If the vehicle is on the centerline, as it is at the start,
-    /// no arc leads there, and the run ends with
-    /// [`RunError::InvalidCommand`](crate::RunError::InvalidCommand).
+    /// On [`Track::Oval`] a lookahead of whole laps leads back to that nearest point,
+    /// where the vehicle itself may be. If the target coincides exactly with the
+    /// vehicle, no arc leads there, and the run ends with
+    /// [`RunError::InvalidCommand`](crate::RunError::InvalidCommand). A lookahead of
+    /// one lap, `40.0 + 30.0 * PI`, does that at the start. A multiple of it can be
+    /// rounded, so that the target is a tiny distance away instead. The controller
+    /// then steers by the direction of that rounding error, and the run can have any
+    /// outcome.
     ///
     /// ```
     /// use unitlap::PurePursuit;
