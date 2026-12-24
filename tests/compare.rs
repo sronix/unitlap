@@ -158,3 +158,19 @@ fn an_invalid_command_stops_the_comparison() {
         assert_eq!(*drives.borrow(), expected);
     }
 }
+
+#[test]
+fn the_readme_shows_the_regression_test_and_the_measured_losses() {
+    let readme = include_str!("../README.md");
+    let test = include_str!("regression.rs");
+    assert!(readme.contains(&format!("```rust\n{test}```\n")));
+
+    let lost: String = compare_lookaheads(4.0, 2.0)
+        .lost_finishes()
+        .map(|pair| format!("{pair}\n"))
+        .collect();
+    assert!(
+        readme.contains(&format!("lost finishes:\n{lost}")),
+        "{lost}"
+    );
+}
