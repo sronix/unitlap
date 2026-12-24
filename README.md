@@ -77,6 +77,8 @@ A controller is any type that implements `Controller`. This is
 reacts to the change.
 
 ```rust
+use std::f64::consts::TAU;
+
 use unitlap::{Command, Controller, Observation, RunError, simulate};
 
 /// Aims as close as the failing controller but damps its corrections.
@@ -88,13 +90,18 @@ impl Controller for Damped {
     fn step(&mut self, observation: &Observation) -> Command {
         let pose = observation.pose;
         let (x, y) = observation.target(2.0);
-        let error = (y - pose.y).atan2(x - pose.x) - pose.heading;
-        let change = error - self.previous_error.unwrap_or(error);
+        let error = wrap((y - pose.y).atan2(x - pose.x) - pose.heading);
+        let change = wrap(error - self.previous_error.unwrap_or(error));
         self.previous_error = Some(error);
         Command {
             curvature: error + 10.0 * change,
         }
     }
+}
+
+/// The same direction as an angle of at most half a turn to either side.
+fn wrap(angle: f64) -> f64 {
+    angle - TAU * (angle / TAU).round()
 }
 
 fn main() -> Result<(), RunError> {
@@ -112,8 +119,13 @@ fn main() -> Result<(), RunError> {
 }
 ```
 
-It finishes at all four delays. You can also write a controller in another package
-that depends on a local copy of this repository.
+It finishes at all four delays. `wrap` makes both differences go the short way around.
+`atan2` returns an angle from -π to π, but the heading keeps counting past π, so the
+two can be a whole turn apart while the target is straight ahead. The left corner
+never gets that far. [The oval does](#drive-on-other-tracks).
+
+You can also write a controller in another package that depends on a local copy of
+this repository.
 
 ```toml
 [dependencies]
@@ -238,6 +250,31 @@ S-bend and the oval but finishes the tighter right corner, where it first fails 
 170 ms. On the oval it fails at every sampled delay from 120 ms on. The 4 m lookahead
 fails only once, on the oval at 200 ms. These are results on four tracks at the
 sampled delays. They do not show that 4 m is better on every track.
+
+A change of controller can keep every finish on one track and lose them on another. The
+2 m `PurePursuit` above and the damped controller in `examples/damped.rs` are two
+separate controllers. An older version of the damped one had no `wrap`. Compared with the
+2 m `PurePursuit`, it kept every finish on the left corner and lost all 12 on the oval.
+
+On the oval with 0 ms of delay, the direction to the target jumped from π to -π at
+5.140 s, near the end of the first turn. A left correction of 0.06 rad then looked like
+almost a full turn to the right. Damping amplified the jump, and the vehicle left the
+road at 5.553 s. With `wrap` that drive finishes at 12.205 s, and no drive on the three
+open tracks changed. `PurePursuit` uses the sine and cosine of the heading, so it never
+had this problem.
+
+`cargo test --locked --test damped` drives the example on every track at all 21 delays.
+With `wrap` it finishes the oval at 19 of them. These three drives still leave the road,
+because `wrap` does not make up for long delays:
+
+```text
+S-bend, 190 ms: exit at 4.279 s
+oval, 190 ms: exit at 10.718 s
+oval, 200 ms: exit at 4.387 s
+```
+
+To see the test fail with the old behavior, replace the body of `wrap` in
+`examples/damped.rs` with `angle`.
 
 The simulation tells each `Observation` its track, so a controller needs no change.
 Code that builds an `Observation` by hand, for example to test a controller, now
@@ -483,12 +520,6 @@ its output could not be written. There are two exceptions:
 - If standard output is already closed when the program starts (`>&-` in a Unix
   shell), the Rust runtime replaces it with `/dev/null`. The output is discarded
   and the status is 0.
-
-## Possible next experiments
-
-A controller change that keeps every finish on one track could lose one on another.
-The two lookaheads compared here do not show that, but other controllers might. This
-is not scheduled.
 
 ## Checks
 

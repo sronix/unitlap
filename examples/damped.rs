@@ -1,3 +1,5 @@
+use std::f64::consts::TAU;
+
 use unitlap::{Command, Controller, Observation, RunError, simulate};
 
 /// Aims as close as the failing controller but damps its corrections.
@@ -9,13 +11,18 @@ impl Controller for Damped {
     fn step(&mut self, observation: &Observation) -> Command {
         let pose = observation.pose;
         let (x, y) = observation.target(2.0);
-        let error = (y - pose.y).atan2(x - pose.x) - pose.heading;
-        let change = error - self.previous_error.unwrap_or(error);
+        let error = wrap((y - pose.y).atan2(x - pose.x) - pose.heading);
+        let change = wrap(error - self.previous_error.unwrap_or(error));
         self.previous_error = Some(error);
         Command {
             curvature: error + 10.0 * change,
         }
     }
+}
+
+/// The same direction as an angle of at most half a turn to either side.
+fn wrap(angle: f64) -> f64 {
+    angle - TAU * (angle / TAU).round()
 }
 
 fn main() -> Result<(), RunError> {
