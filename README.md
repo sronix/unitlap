@@ -383,13 +383,17 @@ has 15 m, so the vehicle leaves the road.
   `observation.speed` is the current speed. The acceleration is in m/s², negative to
   brake, and applies at once. The curvature waits for the steering delay.
 - **Limits:** the speed stays between 0 and 20 m/s. The vehicle accelerates with at most
-  4 m/s² and brakes with at most 8 m/s². The curvature is at most 0.25 1/m and at most
-  10 m/s² of lateral acceleration, at the speed when the steering takes effect. Larger
-  requests are reduced to these limits.
+  4 m/s² and brakes with at most 8 m/s². The curvature is at most 0.25 1/m, and
+  curvature times speed squared, the lateral acceleration, is at most 10 m/s². The speed
+  that counts is the highest in the whole 10 ms interval in which the steering is
+  applied. At full throttle from the start that is 11.04 m/s in the first interval.
+  Larger requests are reduced to these limits.
 - **Errors:** a delay that `simulate` rejects, and a curvature or an acceleration that is
   not a finite number.
-- **Model:** braking and steering do not affect each other, because there is no tire
-  model. The numbers belong to this simulation and not to a real car.
+- **Model:** the limits along the road and to the side are independent, because there is
+  no tire model in which braking and steering share the grip. The speed does change how
+  tightly the vehicle can turn, so braking before a turn helps. The numbers belong to
+  this simulation and not to a real car.
 
 `simulate`, `compare`, `record`, saved logs and the comparison page work at constant
 speed only. A drive with changing speed has no recording and cannot be saved or replayed.
@@ -554,8 +558,8 @@ could in principle finish again.
 
 The controller settings were picked by hand, and `revised` was compared on the
 same corner that exposed the failure. The experiment has no braking, and the
-model has no tire slip, sensor error or traffic. The results say nothing about courses other than the
-four built-in tracks or about the safety of a real vehicle.
+model has no tire slip, sensor error or traffic. The results say nothing about
+courses other than the four built-in tracks or about the safety of a real vehicle.
 
 ## Command output
 

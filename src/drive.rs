@@ -131,8 +131,9 @@ impl Track {
     /// - **Curvature** waits for the steering delay, and the vehicle goes straight
     ///   until the first request arrives. A request is limited when it takes effect,
     ///   by the highest speed of that tick, and then applies for the whole tick.
-    /// - **Together** they have no common limit: braking takes nothing away from
-    ///   steering. There is no tire model.
+    /// - **Together** the limits on acceleration and curvature are independent. There is
+    ///   no tire model in which they share the grip. The speed still matters: above
+    ///   about 6.3 m/s, the faster the vehicle, the less it can turn.
     ///
     /// A vehicle that stands still does not turn either. If it never finishes, the
     /// drive times out after 15 s.

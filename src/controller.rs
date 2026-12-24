@@ -112,6 +112,11 @@ pub struct Command {
     /// The simulation limits it to 10 m/s² of lateral acceleration, which is
     /// `10.0 / speed²` in either direction. A value that is not finite ends the
     /// run with [`RunError::InvalidCommand`](crate::RunError::InvalidCommand).
+    ///
+    /// [`Track::drive`] takes a [`DriveCommand`](crate::DriveCommand) instead. Passed on
+    /// in one, this curvature also gets the limit of 0.25 1/m, and a value that is not
+    /// finite ends the drive with
+    /// [`DriveError::InvalidCurvature`](crate::DriveError::InvalidCurvature).
     pub curvature: f64,
 }
 
@@ -128,12 +133,13 @@ impl PurePursuit {
     ///
     /// On [`Track::Oval`] a lookahead of whole laps leads back to that nearest point,
     /// where the vehicle itself may be. If the target coincides exactly with the
-    /// vehicle, no arc leads there, and the run ends with
-    /// [`RunError::InvalidCommand`](crate::RunError::InvalidCommand). A lookahead of
-    /// one lap, `40.0 + 30.0 * PI`, does that at the start. A multiple of it can be
-    /// rounded, so that the target is a tiny distance away instead. The controller
-    /// then steers by the direction of that rounding error, and the run can have any
-    /// outcome.
+    /// vehicle, no arc leads there and the curvature is not a number. That ends the run
+    /// with [`RunError::InvalidCommand`](crate::RunError::InvalidCommand), or with
+    /// [`DriveError::InvalidCurvature`](crate::DriveError::InvalidCurvature) if it is
+    /// passed on in [`Track::drive`]. A lookahead of one lap, `40.0 + 30.0 * PI`, does
+    /// that at the start. A multiple of it can be rounded, so that the target is a tiny
+    /// distance away instead. The controller then steers by the direction of that
+    /// rounding error, and the run can have any outcome.
     ///
     /// ```
     /// use unitlap::PurePursuit;
