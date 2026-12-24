@@ -9,6 +9,9 @@
 //! [`Recording`] can be saved as a small log, and [`replay`] drives it again
 //! without the controller.
 //!
+//! [`compare`] drives two controllers at every supported delay and lists the
+//! finishes that one of them loses or gains.
+//!
 //! The course is a 25 m straight, a 90° left turn with a 15 m centerline radius
 //! and a 35 m straight, on a road 4 m wide. The vehicle is a disk with a 0.9 m
 //! radius that starts on the centerline and moves at constant speed.
@@ -20,6 +23,7 @@
 #[doc = include_str!("../README.md")]
 struct Readme;
 
+mod comparison;
 mod controller;
 mod corner;
 mod log;
@@ -27,6 +31,7 @@ mod recording;
 mod sim;
 pub mod study;
 
+pub use comparison::{CompareError, Comparison, Pair, Side, compare};
 pub use controller::{Command, Controller, InvalidLookahead, Observation, PurePursuit};
 pub use corner::Pose;
 pub use log::ReplayError;
