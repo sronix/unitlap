@@ -29,10 +29,20 @@ const FINDINGS = {
 const ALL = {
   name: "All cases",
   cue: "Bars for time and minimum clearance", kind: "with a finding",
-  action: "Choose a case to replay it from its earliest finding. A list above shows its numbers.",
+  action: "Choose a case to replay it from its earliest finding.",
 };
 
 const isListed = (category, { findings }) => category === "all" || findings.includes(category);
+
+// What choosing a case does, also if there is none to highlight.
+function actionFor(category, cases) {
+  if (category === "all") {
+    return cases.some(({ findings }) => findings.length) ? ALL.action
+      : "No case has a finding. Choose any case to replay both drives.";
+  }
+  return cases.some((item) => isListed(category, item)) ? FINDINGS[category].action
+    : "No cases match. Choose any case to replay both drives.";
+}
 
 // The moments of all findings of a case.
 const eventsOf = ({ findings }, pair) =>
@@ -167,7 +177,7 @@ function createReport({ data, marks, find, findAll, stamp, setText, select, seek
     for (const [finding, measure] of Object.entries(measures)) {
       if (!item[measure]) continue;
       const bar = document.createElement("i");
-      bar.className = `bar ${finding}`;
+      bar.className = `amount ${finding}`;
       bar.classList.toggle("better", !item.findings.includes(finding));
       bar.style.setProperty("--size", Math.abs(item[measure]) / largest[measure]);
       button.append(bar);
@@ -237,9 +247,9 @@ function createReport({ data, marks, find, findAll, stamp, setText, select, seek
   function choose(newCategory) {
     category = newCategory;
     matrix.dataset.category = category;
-    const { cue, action, kind } = FINDINGS[category] ?? ALL;
+    const { cue, kind } = FINDINGS[category] ?? ALL;
     setText(find("#cue", overview), cue);
-    setText(find("#action", overview), action);
+    setText(find("#action", overview), actionFor(category, cases.flat()));
     let longest = 1;
     rows.forEach(({ count, buttons }, track) => {
       const listed = cases[track].filter(({ findings }) =>

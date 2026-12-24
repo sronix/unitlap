@@ -5,10 +5,25 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 
-const names = ["FINDINGS", "isListed", "eventsOf", "openingEvent", "describe", "valueOf", "notesOn", "scaleOf", "describeScale", "placeAfter", "reach"];
+const names = ["FINDINGS", "isListed", "actionFor", "eventsOf", "openingEvent", "describe", "valueOf", "notesOn", "scaleOf", "describeScale", "placeAfter", "reach"];
 const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
 const [model, script, style] = ["model.js", "report.js", "report.css"].map(read);
 const report = vm.runInThisContext(`(() => {${model}\n${script}\nreturn { ${names.join(", ")} }; })()`);
+
+// The style sheet without its comments, apart from its media queries.
+const plain = style.replace(/\/\*[^]*?\*\//g, "");
+const query = /@media([^{]+)\{((?:[^{}]*\{[^{}]*\})*)\s*\}/g;
+const queries = [...plain.matchAll(query)].map(([, condition, rules]) => ({ condition, rules }));
+const base = plain.replace(query, "");
+
+// The last value that these rules give to a property of exactly this selector.
+function declared(rules, selector, property) {
+  const values = [...rules.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(([, selectors]) => selectors.split(",").some((one) => one.trim() === selector))
+    .flatMap(([, , body]) => body.split(";").map((line) => line.split(/:(.*)/s).map((part) => part?.trim())))
+    .filter(([name]) => name === property);
+  return values.at(-1)?.[1];
+}
 
 // A drive with its lowest clearance, in mm, at the given time.
 const drive = (outcome, end, lowest, least) => ({ outcome, end, lowest, clearance: { [lowest]: least } });
@@ -52,6 +67,21 @@ test("a case is in every list that has it and always among all", () => {
   const lists = (item) => ["all", ...Object.keys(report.FINDINGS)].filter((key) => report.isListed(key, item));
   assert.deepEqual([both, slower, lost, none].map(lists),
     [["all", "slower", "closer"], ["all", "slower"], ["all", "lost"], ["all"]]);
+});
+
+test("the action fits what there is to choose", () => {
+  const { actionFor, FINDINGS } = report;
+  const cases = [both, lost, none];
+  assert.equal(actionFor("all", cases), "Choose a case to replay it from its earliest finding.");
+  for (const key of ["lost", "slower", "closer"]) {
+    assert.equal(actionFor(key, cases), FINDINGS[key].action);
+    assert.match(actionFor(key, cases), /Choose a highlighted case/);
+    // Nothing is highlighted then, but every case still opens.
+    for (const others of [[none, tie, better], key === "lost" ? [both] : [lost]]) {
+      assert.equal(actionFor(key, others), "No cases match. Choose any case to replay both drives.");
+    }
+  }
+  assert.equal(actionFor("all", [none, tie, better]), "No case has a finding. Choose any case to replay both drives.");
 });
 
 test("differences say which way they go", () => {
@@ -122,7 +152,7 @@ test("the scale does not call its largest differences better or worse", () => {
 });
 
 test("the shortest bar is as long as the legend and the README say, with room inside", () => {
-  const [, least] = style.match(/--least: (\d+)px/);
+  const least = Number.parseFloat(declared(base, ".amount", "--least"));
   assert.ok(least - 2 >= 4, "a border of 1 px on both sides");
   assert.ok(report.describeScale({ time: 1, clearance: 0 }).includes(`No bar is under ${least} px`));
   assert.ok(read("../../README.md").includes(`at least ${least} px long`));
@@ -158,13 +188,18 @@ test("long numbers have room in the narrowest window of each layout", () => {
 
   // Columns of delays, beside the names of the tracks and inside margins of 16 px, with a
   // scrollbar and one line between two columns.
-  const [, wide, names] = style.match(/@media \(min-width: (\d+)px\) \{\n  html[^]*?104px\)\) \/ (\d+)px/).map(Number);
+  const columnsOf = (template) => Number.parseFloat(template.split("/")[1]);
+  const layouts = queries.filter(({ rules }) => declared(rules, "#matrix", "grid-template"));
+  assert.equal(layouts.length, 1);
+  const wide = Number(layouts[0].condition.match(/min-width\s*:\s*(\d+)px/)[1]);
+  const names = columnsOf(declared(layouts[0].rules, "#matrix", "grid-template"));
   const column = (wide - 15 - 2 * 16 - names) / 21 - 1;
   for (const text of numbers) assert.ok(column - width(text) >= 4, `${text}: ${column}`);
 
   // Four columns of tracks on a screen of 320 px. The bars get what the numbers leave.
-  const [, delays] = style.match(/30px\) \/ (\d+)px/).map(Number);
-  const [, gap] = style.match(/--room: calc\(var\(--chars\) \* 1ch \+ (\d+)px\)/).map(Number);
+  const delays = columnsOf(declared(base, "#matrix", "grid-template"));
+  const gap = Number(declared(base, ".case", "--room").match(/1ch\s*\+\s*(\d+)px/)[1]);
+  assert.deepEqual([wide, names, delays, gap].map(Number.isFinite), Array(4).fill(true));
   const cell = (320 - 2 * 16 - delays) / 4 - 1;
   for (const text of numbers.slice(0, 4)) {
     const room = text.length * 6.67 + gap;
