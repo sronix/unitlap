@@ -165,6 +165,53 @@ fn targets_follow_the_track_of_the_observation() {
     );
 }
 
+/// Positions where rounding, or the sign of a zero, could move the nearest point.
+#[test]
+fn nearest_points_of_the_s_bend_do_not_depend_on_rounding() {
+    let nearest = |x, y| Track::SBend.observation(at(x, y), 11.0).target(0.0);
+    let half = 0.5_f64.sqrt();
+    let join = (15.0 * half, 15.0 - 15.0 * half);
+    // The second arc ends here, 15 m above its center.
+    let end = 30.0 * std::f64::consts::FRAC_1_SQRT_2;
+
+    // Both zeros are the same place, on the road and above the first arc's center.
+    for y in [-20.0, -1.0, 0.0, 1.0, 14.0, 15.0, 16.0, 20.0, 50.0] {
+        assert_near(nearest(-0.0, y), nearest(0.0, y), &format!("zero at {y}"));
+    }
+    // From (0, 20) the second arc is nearest, on the line to its center.
+    let below = 20.0 - (15.0 - end);
+    let scale = 15.0 / end.hypot(below);
+    let expected = (end - scale * end, 15.0 - end + scale * below);
+    assert_near(nearest(-0.0, 20.0), expected, "above the first center");
+
+    // At a center the start of its arc counts. Just above it the second arc's end
+    // is nearer, and just below the first arc's center the start is.
+    assert_near(nearest(0.0, 15.0), (0.0, 0.0), "first center");
+    assert_near(nearest(-1e-12, 15.0), (0.0, 0.0), "behind the first center");
+    assert_near(nearest(0.0, 15.0 - 1e-12), (0.0, 0.0), "below it");
+    assert_near(nearest(0.0, 15.0 + 1e-12), join, "above it");
+    assert_near(nearest(end, 15.0 - end), join, "second center");
+    assert_near(nearest(end, 15.0 - end - 1e-12), join, "below it");
+    let above = nearest(end, 15.0 - end + 1e-12);
+    assert_near(above, (end, 30.0 - end), "above it");
+
+    // Beside the join, on both sides of the road and of the join.
+    for along in [-1e-3, -1e-6, -1e-9, 0.0, 1e-9, 1e-6, 1e-3] {
+        let heading = FRAC_PI_4 - f64::abs(along) / 15.0;
+        let distance = 15.0 * FRAC_PI_4 + along;
+        let point = Track::SBend
+            .observation(at(0.0, 0.0), 11.0)
+            .target(distance);
+        for side in [-1.0, 1.0] {
+            let x = point.0 - side * heading.sin();
+            let y = point.1 + side * heading.cos();
+            let found = nearest(x, y);
+            let error = (found.0 - point.0).hypot(found.1 - point.1);
+            assert!(error < 1e-12, "{along} m past the join, {side} m: {error}");
+        }
+    }
+}
+
 #[test]
 fn every_track_steers_the_controller_through_the_same_simulation() {
     for (track, ..) in TRACKS {

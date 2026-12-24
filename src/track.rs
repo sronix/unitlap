@@ -8,7 +8,7 @@
 //! is a mirrored left one. The S-bend is its own first half, up to the point where
 //! the arcs meet, followed by the same half turned by 180 degrees.
 
-use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4};
+use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, SQRT_2};
 use std::fmt;
 
 const LEFT_CORNER_RADIUS: f64 = 15.0;
@@ -16,13 +16,13 @@ const RIGHT_CORNER_RADIUS: f64 = 13.0;
 const S_BEND_RADIUS: f64 = 15.0;
 /// Length of each of the two arcs of the S-bend.
 const S_BEND_ARC_LENGTH: f64 = S_BEND_RADIUS * FRAC_PI_4;
-/// Where the arcs of the S-bend meet, 45 degrees around the first one.
-const S_BEND_MIDDLE: (f64, f64) = (
-    S_BEND_RADIUS * FRAC_1_SQRT_2,
-    S_BEND_RADIUS * (1.0 - FRAC_1_SQRT_2),
+/// Where the second arc of the S-bend ends, straight above its center.
+const S_BEND_END: (f64, f64) = (
+    2.0 * S_BEND_RADIUS * FRAC_1_SQRT_2,
+    2.0 * S_BEND_RADIUS * (1.0 - FRAC_1_SQRT_2),
 );
-/// Where the second arc of the S-bend ends.
-const S_BEND_END: (f64, f64) = (2.0 * S_BEND_MIDDLE.0, 2.0 * S_BEND_MIDDLE.1);
+/// Height of the center of the second arc of the S-bend.
+const S_BEND_SECOND_CENTER_Y: f64 = S_BEND_RADIUS - S_BEND_END.0;
 const APPROACH_LENGTH: f64 = 25.0;
 const EXIT_LENGTH: f64 = 35.0;
 
@@ -139,19 +139,7 @@ impl Track {
         match self {
             Self::LeftCorner => locate_on_corner(LEFT_CORNER_RADIUS, x, y),
             Self::RightCorner => locate_on_corner(RIGHT_CORNER_RADIUS, x, -y),
-            Self::SBend => {
-                let first = locate_on_s_bend_half(x, y);
-                let second = locate_on_s_bend_half(S_BEND_END.0 - x, S_BEND_END.1 - y);
-                // Rounding must not decide a tie in favor of the second half.
-                if second.offset < first.offset - 1e-12 {
-                    RoadPosition {
-                        distance: 2.0 * S_BEND_ARC_LENGTH - second.distance,
-                        offset: second.offset,
-                    }
-                } else {
-                    first
-                }
-            }
+            Self::SBend => locate_on_s_bend(x, y),
         }
     }
 }
@@ -199,35 +187,70 @@ fn locate_on_corner(radius: f64, x: f64, y: f64) -> RoadPosition {
             offset: (x - radius).abs(),
         }
     } else {
-        locate_on_circle(radius, x, y)
+        locate_on_circle(radius, x, radius - y)
     }
 }
 
-/// Projects a position onto the first straight and the first arc of the S-bend.
+/// Projects a position onto the S-bend.
 ///
-/// Behind the arc it considers the straight only. Where the end of the arc is
-/// nearer than that, the second half finds it, because it begins there.
-fn locate_on_s_bend_half(x: f64, y: f64) -> RoadPosition {
-    if x < 0.0 {
-        return RoadPosition {
-            distance: x,
-            offset: y.abs(),
-        };
-    }
-    let position = locate_on_circle(S_BEND_RADIUS, x, y);
-    if position.distance <= S_BEND_ARC_LENGTH {
-        position
-    } else {
+/// The section is chosen by where the position lies and not by comparing rounded
+/// distances. Near the center of an arc all its points are almost equally far, so a
+/// comparison could pick one that is metres away from the nearest.
+fn locate_on_s_bend(x: f64, y: f64) -> RoadPosition {
+    let first_arc = || locate_on_circle(S_BEND_RADIUS, x, S_BEND_RADIUS - y);
+    let second_arc = || {
+        let from_end =
+            locate_on_circle(S_BEND_RADIUS, S_BEND_END.0 - x, y - S_BEND_SECOND_CENTER_Y);
         RoadPosition {
-            distance: S_BEND_ARC_LENGTH,
-            offset: (x - S_BEND_MIDDLE.0).hypot(y - S_BEND_MIDDLE.1),
+            distance: 2.0 * S_BEND_ARC_LENGTH - from_end.distance,
+            offset: from_end.offset,
         }
+    };
+
+    if x < 0.0 {
+        if y - S_BEND_RADIUS <= s_bend_tie(-x) {
+            RoadPosition {
+                distance: x,
+                offset: y.abs(),
+            }
+        } else {
+            second_arc()
+        }
+    } else if x > S_BEND_END.0 {
+        // The same turned by 180 degrees, but here the arc comes first in a tie.
+        if S_BEND_SECOND_CENTER_Y - y < s_bend_tie(x - S_BEND_END.0) {
+            RoadPosition {
+                distance: 2.0 * S_BEND_ARC_LENGTH + (x - S_BEND_END.0),
+                offset: (y - S_BEND_END.1).abs(),
+            }
+        } else {
+            first_arc()
+        }
+    } else if x <= S_BEND_RADIUS - y && y <= S_BEND_RADIUS - x {
+        // The line x + y = S_BEND_RADIUS crosses the road where the arcs meet and
+        // goes through both centers. On each side of it one arc is the nearest.
+        // Both conditions say the same, but the first is free of rounding near the
+        // center of the first arc and the second near that of the second arc.
+        first_arc()
+    } else {
+        second_arc()
     }
 }
 
-/// Projects a position onto the full circle of a left turn.
-fn locate_on_circle(radius: f64, x: f64, y: f64) -> RoadPosition {
-    let below_center = radius - y;
+/// How far above the center of the first arc of the S-bend a position is as near to
+/// the first straight as to the second arc, `behind` metres before the arc.
+///
+/// With `c` for the arc's radius, `b` for `behind` and `h` for this height, the
+/// straight is `c + h` away and the second arc's center is `√2 c + b` to the side of
+/// the position and `√2 c + h` below it. Solving
+/// `(c + h + c)² = (√2 c + b)² + (√2 c + h)²` for `h` gives a parabola.
+fn s_bend_tie(behind: f64) -> f64 {
+    (1.0 + SQRT_2) * behind * (1.0 + SQRT_2 * behind / (4.0 * S_BEND_RADIUS))
+}
+
+/// Projects a position onto the full circle of a left turn, from how far it is past
+/// the start of the turn and below its center.
+fn locate_on_circle(radius: f64, x: f64, below_center: f64) -> RoadPosition {
     RoadPosition {
         distance: radius * x.atan2(below_center),
         offset: (x.hypot(below_center) - radius).abs(),
@@ -324,7 +347,9 @@ mod tests {
                 1e-6,
                 5.0,
                 middle - 1e-3,
+                middle - 1e-6,
                 middle,
+                middle + 1e-6,
                 middle + 1e-3,
                 turns - 1e-6,
                 turns,
@@ -337,10 +362,8 @@ mod tests {
                     let case = format!("{track} at {distance} m, {side} m to the left");
                     let x = pose.x - side * pose.heading.sin();
                     let y = pose.y + side * pose.heading.cos();
-                    // Next to a join, rounding may pick the join itself, which is
-                    // at most a few micrometres away.
                     let position = track.locate(x, y);
-                    assert!((position.distance - distance).abs() < 1e-5, "{case}");
+                    assert!((position.distance - distance).abs() < 1e-9, "{case}");
                     assert!((position.offset - side.abs()).abs() < 1e-9, "{case}");
                     let clearance = track.clearance(x, y);
                     assert!((clearance - (1.1 - side.abs())).abs() < 1e-9, "{case}");
@@ -391,6 +414,47 @@ mod tests {
         let position = SBend.locate(second_center.0, second_center.1);
         assert_close(position.distance, 15.0 * FRAC_PI_4);
         assert_close(position.offset, 15.0);
+    }
+
+    /// Around the center of an arc the nearest point depends on the direction only,
+    /// however small the distance to the center is.
+    #[test]
+    fn the_direction_decides_next_to_the_centers_of_the_s_bend() {
+        let (arc, end) = (15.0 * FRAC_PI_4, 30.0 * FRAC_PI_4);
+        let at_30_degrees = 3.0_f64.sqrt();
+        // The tie between a straight and the other arc leaves the center with a
+        // slope of 1 + √2, about 2.414.
+        for (dx, dy, near_first, near_second) in [
+            (0.0, -1.0, 0.0, arc),
+            (1.0, -at_30_degrees, 15.0 * FRAC_PI_2 / 3.0, end),
+            (1.0, -1.01, 15.0 * (1.0_f64 / 1.01).atan(), end),
+            (1.0, -0.99, arc, end),
+            (1.0, 0.0, arc, end),
+            (1.0, 1.0, arc, end),
+            (0.0, 1.0, arc, end),
+            (-1.0, 2.5, arc, end - 15.0 * 0.4_f64.atan()),
+            (-1.0, 2.3, 0.0, end - 15.0 * (1.0_f64 / 2.3).atan()),
+            (-1.0, 1.01, 0.0, end - 15.0 * (1.0_f64 / 1.01).atan()),
+            (-1.0, 0.99, 0.0, arc),
+            (-1.0, 0.0, 0.0, arc),
+            (-1.0, -1.0, 0.0, arc),
+            (1.0, -2.3, 15.0 * (1.0_f64 / 2.3).atan(), end),
+            (1.0, -2.5, 15.0 * 0.4_f64.atan(), arc),
+        ] {
+            for scale in [1e-12, 1e-9, 1e-6, 1e-3] {
+                for ((x, y), expected) in [
+                    ((0.0, 15.0), near_first),
+                    ((S_BEND_END.0, 15.0 - S_BEND_END.0), near_second),
+                ] {
+                    let position = SBend.locate(x + scale * dx, y + scale * dy);
+                    let case = format!("({x}, {y}) + {scale} * ({dx}, {dy})");
+                    let distance = position.distance;
+                    // The coordinates are rounded, which matters at the smallest scale.
+                    assert!((distance - expected).abs() < 0.05, "{case}: {distance}");
+                    assert!((position.offset - 15.0).abs() < 0.01, "{case}");
+                }
+            }
+        }
     }
 
     #[test]
