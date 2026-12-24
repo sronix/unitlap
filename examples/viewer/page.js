@@ -2,6 +2,12 @@
 
 {
   const data = JSON.parse(document.getElementById("data").textContent);
+  // Whether a drive can change its speed. If not, the page has nothing about that.
+  const isPaced = "speeds" in data.tracks[0].pairs[0][0];
+  for (const run of [...data.runs, ...(data.baselines ?? [])]) {
+    run.name = capitalized(run.name);
+    run.short = capitalized(run.short);
+  }
 
   const find = (selector, root = document) => root.querySelector(selector);
   const findAll = (selector, root = document) => [...root.querySelectorAll(selector)];
@@ -22,9 +28,8 @@
     timeout: "M-4.5 0H4.5",
   };
 
-  // The heights of the two plots in the units of their paths.
+  // The height of the clearance plot in the units of its paths.
   const CLEARANCE = { top: -1200, height: 1260 };
-  const STEERING = { top: -1200, height: 2400 };
 
   const timeline = find("#timeline");
   const playButton = find("#play");
@@ -32,6 +37,8 @@
 
   let track = null;
   let pair = null;
+  let names = data.runs;
+  let speeds = null; // The scale of their plot.
   let duration = 0;
 
   // Marks and type on the drawings keep their size on the screen. --u is the length of
@@ -68,32 +75,46 @@
     }));
   }
 
-  function createRun(names, index) {
+  // The plot, the row and the difference that only changing speeds need.
+  function createSpeedPanel() {
+    find("main").classList.add("paced");
+    find(".steering", plots).previousElementSibling.before(stamp("speed"));
+    const row = find('[data-row="speed"]');
+    row.lastElementChild.classList.add("difference");
+    row.after(find("tr", stamp("acceleration")));
+  }
+
+  function createRun(index) {
     const root = stamp("run");
     const [plan, closeUp] = [find(".plan", root), find(".close-up", root)];
     const [own, other] = index ? [".b", ".a"] : [".a", ".b"];
     root.classList.add(own.slice(1));
-    find("h2 b", root).textContent = names.name;
     find("#runs").append(root);
     [plan, closeUp].forEach((svg) => sizes.observe(svg));
     // The plan has only the run's own path. The close-up has both.
     find(`.trace${other}`, plan).remove();
+    // Where the run brakes, below its path.
+    const braked = isPaced ? [plan, closeUp].map((svg) => {
+      const band = find(`.trace${own}`, svg).cloneNode();
+      band.setAttribute("class", `braked ${own.slice(1)}`);
+      find(".trace", svg).before(band);
+      return band;
+    }) : [];
 
     const clearanceTrace = find(`.clearance .trace${own}`, plots);
     const clearanceEnd = find(`.clearance .mark${own}`, plots);
     const clearanceDot = find(`.clearance .dot${own}`, plots);
     const steeringTrace = find(`.steering .trace${own}`, plots);
+    const speedDot = find(`.speed .dot${own}`, plots);
     const cell = (row) => find(`[data-row="${row}"] ${own}`);
-    const cells = Object.fromEntries(
-      ["state", "clearance", "requested", "applied", "delay", "speed"].map((row) => [row, cell(row)]),
-    );
+    const rows = ["state", "clearance", "requested", "applied", "delay", "speed", "acceleration"];
+    const cells = Object.fromEntries(rows.map((row) => [row, cell(row)]));
     let drive = null;
     let jumps = [];
 
-    const inPlot = (element, time) => {
+    const inPlot = (element, time, value, { top, height }) => {
       element.style.left = `${(100 * time) / duration}%`;
-      const depth = -drive.clearance[time] - CLEARANCE.top;
-      element.style.top = `${(100 * depth) / CLEARANCE.height}%`;
+      element.style.top = `${(100 * (-value - top)) / height}%`;
     };
 
     function jumpTo(moment) {
@@ -102,7 +123,7 @@
       find(".mark path", button).setAttribute("d", MARKS[moment.kind] ?? "");
       find(".label", button).textContent = moment.label;
       find(".label", button).setAttribute("aria-hidden", "true");
-      find(".spoken", button).textContent = `${names.name}, ${moment.spoken} `;
+      find(".spoken", button).textContent = `${names[index].name}, ${moment.spoken} `;
       find("b", button).textContent = moment.value;
       button.addEventListener("click", () => player.seek(moment.time));
       return { button, time: moment.time };
@@ -111,13 +132,14 @@
     return {
       load() {
         drive = pair[index];
-        // Saved drives have no role, and their settings can differ.
-        const settings = `${drive.delay} ms delay, ${drive.speed} m/s`;
-        setText(find("h2 span", root), names.role || settings);
+        const { name, role } = names[index];
+        setText(find("h2 b", root), name);
+        // Only the built-in drives have a role. The settings of others can differ.
+        setText(find("h2 span", root), role || `${drive.delay} ms delay, ${speedRange(drive)}`);
         plan.setAttribute("viewBox", track.frame.join(" "));
         plan.setAttribute(
           "aria-label",
-          `Plan of the ${track.name}. ${names.name}: ${drive.outcome} at ${seconds(drive.end)} s.`,
+          `Plan of the ${track.name}. ${name}: ${drive.outcome} at ${seconds(drive.end)} s.`,
         );
         place(find(".scale", plan), track.bar);
         find(".views", root).classList.toggle("wide", track.frame[2] > 2 * track.frame[3]);
@@ -134,17 +156,31 @@
         find(".jumps", root).replaceChildren(...jumps.map(({ button }) => button));
         clearanceTrace.setAttribute("d", clearancePath(drive));
         steeringTrace.setAttribute("d", steeringPath(drive));
-        inPlot(clearanceEnd, drive.end);
+        inPlot(clearanceEnd, drive.end, drive.clearance[drive.end], CLEARANCE);
         find("path", clearanceEnd).setAttribute("d", MARKS[drive.outcome]);
         setText(cells.delay, `${drive.delay}`);
-        setText(cells.speed, `${drive.speed}`);
+        if (!isPaced) {
+          setText(cells.speed, `${drive.speed}`);
+          return;
+        }
+        find(`.speed .trace${own}`, plots).setAttribute("d", speedPath(drive));
+        find(`.speed .braking${own}`, plots)
+          .setAttribute("d", brakingPath(drive, speeds.rows[index], speeds.tick));
+        braked.forEach((band) => band.setAttribute("d", brakedPath(drive)));
       },
       show(time) {
         const at = planPoint(positionAt(drive, time));
         place(find(".disk", plan), at);
         place(find(".disk", closeUp), at);
         place(find(".world", closeUp), at.map((value) => -value));
-        inPlot(clearanceDot, Math.min(time, drive.end));
+        const held = Math.min(time, drive.end);
+        inPlot(clearanceDot, held, clearanceAt(drive, time), CLEARANCE);
+        if (isPaced) {
+          const speed = speedAt(drive, time);
+          inPlot(speedDot, held, speed, speeds);
+          setText(cells.speed, metres(speed));
+          setText(cells.acceleration, signed(metres(accelerationAt(drive, time))));
+        }
 
         const steering = steeringAt(drive, time);
         const isHeld = time > drive.end;
@@ -174,6 +210,7 @@
     const difference = differences(pair, time);
     setReading(find('[data-row="clearance"] .difference'), difference.clearance);
     setText(find('[data-row="applied"] .difference'), difference.applied);
+    if (isPaced) setText(find('[data-row="speed"] .difference'), speedDifference(pair, time));
     findAll(".elapsed").forEach((element) => setText(element, seconds(time)));
     findAll(".cursor").forEach((cursor) => {
       cursor.style.left = `${(100 * time) / duration}%`;
@@ -188,17 +225,58 @@
     (callback) => requestAnimationFrame(callback),
     (frame) => cancelAnimationFrame(frame),
   );
-  const runs = data.runs.map(createRun);
+  if (isPaced) createSpeedPanel();
+  const runs = [0, 1].map(createRun);
+
+  // The lines and labels of a plot at these heights in the units of its paths.
+  function drawScale(plot, { top, height }, marks) {
+    find(".traces", plot).setAttribute("viewBox", `0 ${top} ${duration} ${height}`);
+    find(".hair", plot).setAttribute("d", marks.map(([at]) => `M0 ${-at}H${duration}`).join(""));
+    findAll(".scale-label", plot).forEach((label) => label.remove());
+    plot.prepend(...marks.map(([at, text]) => {
+      const label = document.createElement("span");
+      label.className = "scale-label";
+      label.textContent = text;
+      label.style.top = `${(100 * (-at - top)) / height}%`;
+      return label;
+    }));
+  }
+
+  function showNames() {
+    names.forEach(({ short }, index) => {
+      findAll(`.key.${"ab"[index]} b`).forEach((name) => setText(name, short));
+    });
+    // On a narrow screen this breaks before the minus sign and not inside a name.
+    const [a, b] = names.map(({ short }) => short.replace(" ", "\u00a0"));
+    setText(find("#difference"), `${b} −\u00a0${a}`);
+  }
 
   function select(trackIndex, pairIndex) {
     track = data.tracks[trackIndex];
     pair = track.pairs[pairIndex];
     duration = endOf(pair);
+    if (data.baselines) names = [data.baselines[pairIndex], data.runs[1]];
+    showNames();
 
-    runs.forEach((run) => run.load());
-    for (const [name, { top, height }] of [[".clearance", CLEARANCE], [".steering", STEERING]]) {
-      find(`${name} .traces`, plots).setAttribute("viewBox", `0 ${top} ${duration} ${height}`);
+    const { top, height } = CLEARANCE;
+    find(".clearance .traces", plots).setAttribute("viewBox", `0 ${top} ${duration} ${height}`);
+    const limit = steeringScale(pair);
+    drawScale(find(".steering", plots), { top: -12000 * limit, height: 24000 * limit }, [
+      [10000 * limit, `+${limit}`], [0, "0"], [-10000 * limit, `−${limit}`],
+    ]);
+    if (isPaced) {
+      speeds = speedScale(pair);
+      const plot = find(".speed", plots);
+      drawScale(plot, speeds, speeds.labels.map((speed) => [speed, speed / 1000]));
+      const braking = pair.map((drive, index) => {
+        const count = drive.braking.length;
+        return `${names[index].name} has ${count} braking ${count === 1 ? "point" : "points"}`;
+      });
+      plot.setAttribute("aria-label", `Speed of both runs over time. ${braking.join(". ")}.`);
+      const isNone = pair.every((drive) => !drive.braking.length);
+      for (const button of findAll(".speed-panel button", plots)) button.disabled = isNone;
     }
+    runs.forEach((run) => run.load());
     find("#axis").replaceChildren(...axisTimes(duration).map((time) => {
       const label = document.createElement("span");
       label.textContent = time / 1000;
@@ -211,14 +289,34 @@
     player.load(duration, openingTime(pair));
 
     const results = pair.map((drive, index) =>
-      `${data.runs[index].name}: ${drive.outcome} at ${seconds(drive.end)} s`);
+      `${names[index].name}: ${drive.outcome} at ${seconds(drive.end)} s`);
     setText(find("#selection"), `${capitalized(track.name)}. ${results.join(". ")}.`);
+  }
+
+  // The choice of the first run, beside a second one that stays the same.
+  function createBaselines(setup) {
+    const about = stamp("course-name");
+    about.textContent = `${capitalized(data.tracks[0].name)}. ${data.runs[1].name}, compared with:`;
+    find(".delay", setup).remove();
+    setup.prepend(about);
+    find("legend", setup).textContent = "Compared with";
+    find("#tracks").append(...data.baselines.map(({ name }, index) => {
+      const option = stamp("track");
+      find("span", option).textContent = name;
+      find("input", option).checked = !index;
+      find("input", option).addEventListener("change", () => select(0, index));
+      return option;
+    }));
   }
 
   // The choice of track and delay. A page with one pair has none.
   function createSetup() {
     let [trackIndex, pairIndex] = data.first;
     const setup = find("#setup");
+    if (data.baselines) {
+      createBaselines(setup);
+      return;
+    }
     if (!data.delays.length) {
       setup.replaceWith(stamp("course-name"));
       setText(find("#course-name"), capitalized(data.tracks[0].name));
@@ -272,12 +370,6 @@
     showStrips();
   }
 
-  data.runs.forEach(({ short }, index) => {
-    findAll(`.key.${"ab"[index]} b`).forEach((name) => setText(name, short));
-  });
-  // On a narrow screen this breaks before the minus sign and not inside a name.
-  const [a, b] = data.runs.map(({ short }) => short.replace(" ", "\u00a0"));
-  setText(find("#difference"), `${b} −\u00a0${a}`);
   createSetup();
   select(...data.first);
 
@@ -292,7 +384,14 @@
     if (document.hidden) player.pause();
   });
 
-  // Both plots share the time axis of the timeline and can be dragged like it. Their
+  if (isPaced) {
+    const seekBraking = (isForward) =>
+      player.seek(brakingStart(pair, timeline.valueAsNumber, isForward));
+    find("#brake-back").addEventListener("click", () => seekBraking(false));
+    find("#brake-next").addEventListener("click", () => seekBraking(true));
+  }
+
+  // All plots share the time axis of the timeline and can be dragged like it. Their
   // titles, scales and margins do nothing.
   for (const area of findAll(".plot .moving")) {
     seekOn(area, (part) => player.seek(part * duration));

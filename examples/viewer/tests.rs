@@ -1,13 +1,31 @@
 use std::io;
 
-use unitlap::{Outcome, Sample};
+use unitlap::{Controller, DriveCommand, DriveRecording, Outcome, Recording, Sample};
 
 use super::*;
-use crate::data::{clearance, drive};
+use crate::data::{self, clearance};
 
 fn record(track: Track, lookahead: f64, delay_ms: usize) -> Recording {
     let mut controller = PurePursuit::new(lookahead).expect("valid lookahead");
     track.record(&mut controller, delay_ms).expect("valid run")
+}
+
+/// A drive as it is on a page where no speed changes.
+fn drive(recording: &Recording) -> String {
+    data::drive(&Drive::Constant(recording.clone()), false)
+}
+
+/// Slows down, waits, and then goes on faster than the turns allow.
+fn stop_and_go(track: Track, delay_ms: usize) -> DriveRecording {
+    let mut steering = PurePursuit::new(4.0).expect("valid lookahead");
+    let mut tick = 0;
+    let controller = |observation: &unitlap::Observation| {
+        tick += 1;
+        let curvature = steering.step(observation).curvature;
+        DriveCommand::new(curvature, if tick <= 200 { -7.0 } else { 100.0 })
+    };
+    let recording = track.record_drive(controller, delay_ms);
+    recording.expect("valid commands")
 }
 
 /// The text of one value of a drive.
@@ -15,7 +33,9 @@ fn field<'a>(json: &'a str, name: &str) -> &'a str {
     let key = format!("\"{name}\":");
     let start = json.find(&key).expect("the drive has the field") + key.len();
     let rest = &json[start..];
-    let end = if rest.starts_with('[') {
+    let end = if rest.starts_with("[[") {
+        rest.find("]]").map(|end| end + 2)
+    } else if rest.starts_with('[') {
         rest.find(']').map(|end| end + 1)
     } else {
         rest.find([',', '}'])
@@ -31,11 +51,15 @@ fn numbers(json: &str, name: &str) -> Vec<f64> {
         .collect()
 }
 
-fn assert_shows(json: &str, recording: &Recording) {
+fn assert_shows(json: &str, recording: &Drive) {
     let (run, samples) = (recording.run(), recording.samples());
     let end = samples.len() - 1;
     assert_eq!(field(json, "delay"), run.delay_ms.to_string());
-    assert_eq!(field(json, "speed"), recording.speed().to_string());
+    let speed = match recording {
+        Drive::Constant(recording) => recording.speed().to_string(),
+        Drive::Paced(_) => "null".to_owned(),
+    };
+    assert_eq!(field(json, "speed"), speed);
     assert_eq!(field(json, "outcome"), format!("\"{}\"", run.outcome));
     assert_eq!(field(json, "end"), end.to_string());
     assert_eq!(end as f64 / 1000.0, run.seconds);
@@ -91,11 +115,16 @@ fn the_built_in_page_has_all_168_drives_in_order() {
             for lookahead in [2.0, 4.0] {
                 let drive = drives.next().expect("a drive for every setting");
                 let drive = format!("{{\"delay\":{drive}");
-                assert_shows(&drive, &record(track, lookahead, delay_ms));
+                let recording = record(track, lookahead, delay_ms);
+                assert_shows(&drive, &Drive::Constant(recording));
             }
         }
     }
     assert_eq!(drives.count(), 0);
+    // No speed changes, so there is nothing about that.
+    for absent in ["speeds", "accelerations", "states", "braking", "baselines"] {
+        assert!(!json.contains(absent), "{absent}");
+    }
 }
 
 #[test]
@@ -104,7 +133,7 @@ fn the_built_in_page_opens_with_the_reference_failure() {
     let [track, delay] = comparison.first;
     let (track, pairs) = &comparison.tracks[track];
     assert_eq!(*track, Track::LeftCorner);
-    let [original, revised] = pairs[delay].each_ref().map(Recording::run);
+    let [original, revised] = pairs[delay].each_ref().map(Drive::run);
     assert_eq!((original.delay_ms, revised.delay_ms), (160, 160));
     assert_eq!((original.outcome, original.seconds), (Outcome::Exit, 4.329));
     assert_eq!((revised.outcome, revised.seconds), (Outcome::Finish, 7.6));
@@ -176,7 +205,7 @@ fn with(log: &[u8], offset: usize, bytes: &[u8]) -> Vec<u8> {
 }
 
 fn error(log: &[u8]) -> String {
-    read_log(log).expect_err("the log should be rejected")
+    read_log(log).err().expect("the log should be rejected")
 }
 
 #[test]
@@ -194,7 +223,7 @@ fn saved_drives_can_differ_in_speed_and_delay() {
     let b = (1..1500).find_map(|count| read_log(&log(count)[..]).ok());
     let b = b.expect("one of these logs has the right length");
 
-    let (json_a, json_b) = (drive(&a), drive(&b));
+    let [json_a, json_b] = [&a, &b].map(|recording| data::drive(recording, false));
     let comparison = pair([a, b]).expect("the same track");
     let json = comparison.to_json();
     let start = r#"{"runs":[{"name":"Run A","short":"A","role":""},{"name":"Run B","short":"B","role":""}],"delays":[],"first":[0,0],"tracks":[{"name":"left corner","#;
@@ -222,7 +251,7 @@ fn extreme_requests_keep_their_value_and_stay_short() {
         log = with(&log, start + 8 * index, &value.to_le_bytes());
     }
     let recording = read_log(&log[..]).expect("valid log");
-    let json = drive(&recording);
+    let json = data::drive(&recording, false);
     assert_shows(&json, &recording);
     let requested = field(&json, "requested");
     assert!(requested.ends_with(
@@ -243,7 +272,7 @@ fn damaged_logs_are_rejected() {
     );
     assert_eq!(
         error(&with(&log, VERSION, &[9])),
-        "unsupported log version 9: expected 1, 2, 3 or 4"
+        "unsupported log version 9: expected 1, 2, 3, 4 or 5"
     );
     assert_eq!(
         error(&with(&log, SPEED, &12.0_f64.to_le_bytes())),
@@ -255,25 +284,37 @@ fn damaged_logs_are_rejected() {
 
 #[test]
 fn an_endless_file_is_not_read_to_its_end() {
-    let message = read_log(io::repeat(0)).expect_err("too large");
+    let message = read_log(io::repeat(0)).err().expect("too large");
     assert_eq!(
         message,
-        "too large for a log, which has at most 12022 bytes"
+        "too large for a log, which has at most 24016 bytes"
     );
 
-    // The limit leaves room for the longest log. This one has too many requests for
-    // its drive, but it is read completely.
+    // The limit leaves room for the longest log, and one byte more is too much.
+    let recording = Track::Oval.record_drive(|_| DriveCommand::new(0.0, -8.0), 0);
+    let mut longest = recording.expect("valid commands").to_log();
+    assert_eq!(longest.len() as u64, MAX_LOG_BYTES);
+    let timeout = read_log(&longest[..]).expect("valid log");
+    assert_eq!(timeout.run().outcome, Outcome::Timeout);
+    longest.push(0);
+    assert!(error(&longest).starts_with("too large for a log"));
+
+    // The longest log at constant speed has too many requests for its drive, but it is
+    // read completely.
     let mut log = record(Track::LeftCorner, 2.0, 160).to_log();
     log.truncate(REQUESTS);
     log = with(&log, COUNT, &1500_u16.to_le_bytes());
     log.extend([0; 8 * 1500]);
-    assert_eq!(log.len() as u64, MAX_LOG_BYTES);
+    assert_eq!(log.len(), 12_022);
     assert!(error(&log).starts_with("the log has too many requests"));
 }
 
 #[test]
 fn logs_from_different_tracks_are_rejected() {
-    let drives = [Track::LeftCorner, Track::Oval].map(|track| record(track, 4.0, 100));
+    let constant = |track| Drive::Constant(record(track, 4.0, 100));
+    let paced = Drive::Paced(stop_and_go(Track::LeftCorner, 0));
+    assert!(pair([paced, constant(Track::SBend)]).is_err());
+    let drives = [Track::LeftCorner, Track::Oval].map(constant);
     assert_eq!(
         pair(drives).err().expect("two tracks"),
         "the logs are from different tracks: run A is on the left corner and run B on the oval"
@@ -287,12 +328,221 @@ fn an_unreadable_file_is_named_in_the_error() {
     assert!(message.starts_with("cannot use \"no such directory/a.log\" as run A: "));
 }
 
-/// Both kinds of page are the same document apart from the measurements, load nothing
+/// Checks what a page with changing speed says about it, from the recorded speeds alone.
+fn assert_shows_motion(json: &str, recording: &Drive) {
+    let speeds = recording.speeds();
+    let shown = numbers(json, "speeds");
+    assert_eq!(shown.len(), recording.samples().len());
+    for (shown, speed) in shown.iter().zip(&speeds) {
+        assert!((shown / 1000.0 - speed).abs() < 0.000_501);
+    }
+    let [slowest, fastest] = numbers(json, "range")[..] else {
+        panic!("a range has two ends");
+    };
+    assert!(
+        shown
+            .iter()
+            .all(|speed| (slowest..=fastest).contains(speed))
+    );
+    assert!(shown.contains(&slowest) && shown.contains(&fastest));
+
+    // One value for every millisecond and none after the end.
+    let accelerations = numbers(json, "accelerations");
+    assert_eq!(accelerations.len(), speeds.len() - 1);
+    for (shown, pair) in accelerations.iter().zip(speeds.windows(2)) {
+        assert!((-8000.0..=4000.0).contains(shown), "{shown}");
+        let actual = (pair[1] - pair[0]) / 0.001;
+        assert!((shown / 1000.0 - actual).abs() < 0.000_501, "{shown}");
+    }
+
+    // The intervals are apart and have exactly the milliseconds with braking.
+    let braking = field(json, "braking").split(['[', ']', ',']);
+    let braking = braking.filter(|part| !part.is_empty());
+    let times: Vec<usize> = braking.map(|part| part.parse().expect("a time")).collect();
+    let intervals: Vec<_> = times.chunks(2).map(|pair| pair[0]..pair[1]).collect();
+    assert!(intervals.windows(2).all(|pair| pair[0].end < pair[1].start));
+    for (time, acceleration) in accelerations.iter().enumerate() {
+        let count = intervals.iter().filter(|interval| interval.contains(&time));
+        assert_eq!(count.count(), usize::from(*acceleration < 0.0), "{time} ms");
+    }
+}
+
+#[test]
+fn rest_and_the_highest_speed_are_not_shown_as_the_request() {
+    // Stops 1571.4 ms after the start and moves off at 2 s.
+    let recording = Drive::Paced(stop_and_go(Track::LeftCorner, 0));
+    let json = data::drive(&recording, true);
+    assert_shows(&json, &recording);
+    assert_shows_motion(&json, &recording);
+    let accelerations = numbers(&json, "accelerations");
+    // Within its millisecond the stop takes 3/7 of the time.
+    assert_eq!(accelerations[1569..1573], [-7000.0, -7000.0, -3000.0, 0.0]);
+    assert_eq!(accelerations[1999..2001], [0.0, 4000.0]);
+    assert_eq!(field(&json, "braking"), "[[0,1572]]");
+    let states = field(&json, "states");
+    assert!(states.starts_with(r#"[[0,"braking"],[1572,"at rest"],[2000,"accelerating"]"#));
+
+    // The last straight of the left corner is long enough to reach 20 m/s.
+    let mut steering = PurePursuit::new(4.0).expect("valid lookahead");
+    let controller = |observation: &unitlap::Observation| {
+        let is_turning = observation.pose.y < 14.5;
+        let missing = if is_turning {
+            12.11 - observation.speed
+        } else {
+            1.0
+        };
+        DriveCommand::new(steering.step(observation).curvature, missing * 100.0)
+    };
+    let fast = Track::LeftCorner.record_drive(controller, 0);
+    let fast = Drive::Paced(fast.expect("valid commands"));
+    let json = data::drive(&fast, true);
+    assert_shows_motion(&json, &fast);
+    let reached = fast.speeds().iter().position(|&speed| speed == TOP_SPEED);
+    let reached = reached.expect("reaches the highest speed");
+    let accelerations = numbers(&json, "accelerations");
+    assert!((1.0..4000.0).contains(&accelerations[reached - 1]));
+    assert!(accelerations[reached..].iter().all(|&value| value == 0.0));
+    let last = format!(r#",[{reached},"at 20 m/s"]]"#);
+    assert!(field(&json, "states").ends_with(&last));
+}
+
+/// Highest speed in m/s that `Track::drive` allows.
+const TOP_SPEED: f64 = 20.0;
+
+#[test]
+fn a_braking_drive_can_end_before_it_stops() {
+    let recording = Track::SBend.record_drive(|_| DriveCommand::new(0.2, -1.0), 0);
+    let recording = Drive::Paced(recording.expect("valid commands"));
+    assert_eq!(recording.run().outcome, Outcome::Exit);
+    let json = data::drive(&recording, true);
+    assert_shows_motion(&json, &recording);
+    let end = recording.samples().len() - 1;
+    assert_eq!(field(&json, "braking"), format!("[[0,{end}]]"));
+}
+
+/// Speeds in the last digits that a controller swings around are no braking.
+#[test]
+fn holding_a_speed_with_rounding_errors_is_steady() {
+    let mut tick = 0;
+    let controller = |_: &unitlap::Observation| {
+        tick += 1;
+        DriveCommand::new(0.0, if tick % 2 == 0 { 1e-12 } else { -1e-12 })
+    };
+    let recording = Track::LeftCorner.record_drive(controller, 0);
+    let json = data::drive(&Drive::Paced(recording.expect("valid commands")), true);
+    assert_eq!(field(&json, "states"), r#"[[0,"steady"]]"#);
+    assert!(json.ends_with(r#""braking":[]}"#));
+    assert_eq!(field(&json, "range"), "[11000,11000]");
+}
+
+#[test]
+fn old_and_new_logs_can_be_compared_in_either_order() {
+    for &track in Track::ALL {
+        let (constant, paced) = (record(track, 2.0, 160), stop_and_go(track, 100));
+        let read = |log: Vec<u8>| read_log(&log[..]).expect("valid log");
+        let orders = [
+            [read(constant.to_log()), read(paced.to_log())],
+            [read(paced.to_log()), read(constant.to_log())],
+            [read(paced.to_log()), read(paced.to_log())],
+        ];
+        for drives in orders {
+            let comparison = pair(drives).expect("the same track");
+            let json = comparison.to_json();
+            let mut shown = json.split("{\"delay\":").skip(1);
+            for recording in &comparison.tracks[0].1[0] {
+                let drive = format!("{{\"delay\":{}", shown.next().expect("two drives"));
+                assert_shows(&drive, recording);
+                assert_shows_motion(&drive, recording);
+                match recording {
+                    Drive::Constant(drive) => assert!(*drive == constant),
+                    Drive::Paced(drive) => assert!(*drive == paced),
+                }
+            }
+            assert_eq!(shown.count(), 0);
+        }
+    }
+}
+
+#[test]
+fn damaged_logs_with_changing_speed_are_rejected() {
+    let log = stop_and_go(Track::LeftCorner, 0).to_log();
+    assert_eq!(error(&log[..log.len() - 1]), "the log is incomplete");
+    assert_eq!(
+        error(&with(&log, 10, &[7])),
+        "unknown track 7: expected 1, 2, 3 or 4"
+    );
+    let not_a_number = with(&log, 24, &f64::NAN.to_le_bytes());
+    assert!(error(&not_a_number).starts_with("the log requests an acceleration of NaN"));
+}
+
+/// The page has the drives of the example, whose output the README shows.
+#[test]
+fn the_pace_page_compares_the_strategies_of_the_example() {
+    let comparison = paced().expect("valid runs");
+    let name = |[name, _, _]: [&'static str; 3]| name;
+    assert_eq!(
+        comparison.runs.map(name),
+        ["hold 11 m/s", "brake for turns"]
+    );
+    let baselines: Vec<_> = comparison.baselines.iter().copied().map(name).collect();
+    assert_eq!(baselines, ["hold 11 m/s", "never brake"]);
+    assert_eq!(comparison.first, [0, 0]);
+    let [(Track::Oval, pairs)] = &comparison.tracks[..] else {
+        panic!("one track");
+    };
+
+    let readme = include_str!("../../README.md");
+    let json = comparison.to_json();
+    let mut shown = json.split("{\"delay\":").skip(1);
+    for (baseline, pair) in baselines.iter().zip(pairs) {
+        for (name, drive) in [*baseline, "brake for turns"].iter().zip(pair) {
+            let run = drive.run();
+            assert_eq!(run.delay_ms, 100);
+            let line = format!(
+                "{name}: {} at {:.3} s, minimum clearance {:.3} m\n",
+                run.outcome, run.seconds, run.min_clearance
+            );
+            assert!(readme.contains(&line), "{line}");
+            let json = format!("{{\"delay\":{}", shown.next().expect("four drives"));
+            assert_shows(&json, drive);
+            assert_shows_motion(&json, drive);
+            // One time to brake before each of the two turns.
+            let points = field(&json, "braking").matches("],[").count() + 1;
+            let brakes = field(&json, "braking") != "[]";
+            assert_eq!(
+                (brakes, points),
+                (*name == "brake for turns", 1 + usize::from(brakes))
+            );
+        }
+    }
+    assert_eq!(shown.count(), 0);
+}
+
+#[test]
+fn two_arguments_are_files_even_if_they_look_like_options() {
+    let requested = |args: &[&str]| {
+        let args: Vec<OsString> = args.iter().map(OsString::from).collect();
+        super::requested(&args)
+    };
+    let error = |args| requested(args).expect("two files").err();
+    let message = error(&["--pace", "--pace"]).expect("no such file");
+    assert!(message.starts_with("cannot use \"--pace\" as run A: "));
+    let page = requested(&["--pace"]).expect("an option");
+    assert_eq!(page.expect("valid runs").baselines.len(), 2);
+    for args in [&["a.log"][..], &["--help"], &["--pace", "a.log", "b.log"]] {
+        assert!(requested(args).is_none(), "{args:?}");
+    }
+}
+
+/// Every kind of page is the same document apart from the measurements, load nothing
 /// and are the same every time.
 #[test]
 fn the_page_stands_alone() {
-    let saved_pair = || pair([2.0, 4.0].map(|lookahead| record(Track::Oval, lookahead, 150)));
-    let documents = [built_in, saved_pair as fn() -> _].map(|source| {
+    let saved_pair = || {
+        let revised = Drive::Constant(record(Track::Oval, 4.0, 150));
+        pair([Drive::Paced(stop_and_go(Track::Oval, 150)), revised])
+    };
+    let documents = [built_in, paced, saved_pair as fn() -> _].map(|source| {
         let comparison = source().expect("valid runs");
         let page = page(&comparison);
         assert!(page == super::page(&source().expect("valid runs")));
@@ -302,7 +552,7 @@ fn the_page_stands_alone() {
         assert_eq!(page.matches(&json).count(), 1);
         page.replace(&json, "")
     });
-    assert!(documents[0] == documents[1]);
+    assert!(documents[0] == documents[1] && documents[0] == documents[2]);
 
     let document = &documents[0];
     assert!(document.starts_with("<!DOCTYPE html>"));
