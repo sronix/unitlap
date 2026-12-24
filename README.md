@@ -126,6 +126,61 @@ unitlap = { path = "../unitlap" }
 not finite and greater than zero. For the full interface, run
 `cargo doc --locked --no-deps --open`.
 
+## Catch a lost finish in a test
+
+`compare` drives two controllers at all 21 steering delays from 0 to 200 ms, each
+at 11 m/s. A finish is lost when the baseline finishes and the candidate leaves
+the road or times out. This is `tests/regression.rs`, which `cargo test` runs:
+
+```rust test_harness
+use std::error::Error;
+
+use unitlap::{PurePursuit, compare};
+
+#[test]
+fn the_candidate_loses_no_finish() -> Result<(), Box<dyn Error>> {
+    let baseline = PurePursuit::new(2.0)?;
+    let candidate = PurePursuit::new(4.0)?;
+    let comparison = compare(|| baseline, || candidate)?;
+
+    let lost: Vec<_> = comparison
+        .lost_finishes()
+        .map(|pair| pair.to_string())
+        .collect();
+    assert!(lost.is_empty(), "lost finishes:\n{}", lost.join("\n"));
+    Ok(())
+}
+```
+
+To see it fail, swap `2.0` and `4.0` in `tests/regression.rs` and run
+`cargo test --locked --test regression`. The message names each delay and what
+both controllers did there:
+
+```text
+lost finishes:
+160 ms: baseline finish at 7.600 s, candidate exit at 4.329 s
+170 ms: baseline finish at 7.602 s, candidate exit at 4.243 s
+180 ms: baseline finish at 7.606 s, candidate exit at 4.248 s
+190 ms: baseline finish at 7.619 s, candidate exit at 4.304 s
+200 ms: baseline finish at 7.638 s, candidate exit at 4.373 s
+```
+
+To test your own controller, keep the version you trust as the baseline. The two
+can be different types. `compare` calls the closure again for every drive. Build
+fresh state inside each closure, as in `|| Damped { previous_error: None }`. State
+that a closure shares between drives carries over.
+
+- **`lost_finishes()`** has the delays at which only the baseline finished, and
+  **`gained_finishes()`** those at which only the candidate did, each with both
+  results. Gains and faster times do not make up for a loss.
+- **`pairs()`** has both results at all 21 delays.
+- **Errors:** a curvature that is not a finite number stops the comparison. The
+  error names the controller, the delay and the cause.
+
+`cargo run --locked --example compare` prints what is lost and gained when
+the lookahead changes from 4 m to 2 m. A passing test covers this corner at the
+sampled delays. It says nothing about other courses or the delays in between.
+
 ## Record and replay a drive
 
 `record` takes the same arguments as `simulate` and keeps the whole drive. You can
@@ -262,10 +317,9 @@ its output could not be written. There are two exceptions:
 
 ## Possible next experiments
 
-More tracks could show whether the longer lookahead also helps elsewhere. One
-command might run a custom controller at all 21 delays. An automated comparison
-with earlier results could flag a controller change that turns a finish into an
-exit. None of this is scheduled.
+More tracks could show whether the longer lookahead also helps elsewhere, and
+whether a controller change that keeps every finish on this corner loses one on
+another. This is not scheduled.
 
 ## Checks
 
@@ -282,7 +336,7 @@ RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
 The tests fix all 63 outcomes and the times around the first failure. They also
 repeat the sweep with position checks every 0.5 ms, which must keep every outcome
 and move no time by 1 ms or more. All 63 runs are also recorded and replayed.
-`tests/library.rs` and `tests/recording.rs` use only the public interface.
+The files in `tests/` other than `cli.rs` use only the public interface.
 
 `docs/corner-replay.svg` is printed by `examples/render_replay.rs`. Changes to that
 example, the pure pursuit controller or the simulator can make the image out of
