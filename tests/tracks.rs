@@ -5,7 +5,7 @@ use std::f64::consts::{FRAC_PI_2, FRAC_PI_4};
 
 use unitlap::{
     Command, CompareError, Controller, Observation, Outcome, Pair, Pose, PurePursuit, ReplayError,
-    RunError, Side, Track, compare, record, replay, simulate,
+    Run, RunError, Side, Track, compare, record, replay, simulate,
 };
 
 /// Curvature limit in 1/m at 11 m/s.
@@ -444,4 +444,29 @@ fn the_free_functions_drive_on_the_left_corner() {
         compare(short, long).expect("valid commands"),
         track.compare(short, long).expect("valid commands")
     );
+}
+
+#[test]
+fn the_readme_shows_the_measured_results() {
+    let readme = include_str!("../README.md");
+    for (track, ..) in TRACKS {
+        let comparison = track
+            .compare(|| pure_pursuit(2.0), || pure_pursuit(4.0))
+            .expect("valid commands");
+        let finishes = |run: fn(&Pair) -> Run| {
+            let runs = comparison.pairs().iter().map(run);
+            runs.filter(|run| run.outcome == Outcome::Finish).count()
+        };
+        let at_160 = comparison.pairs()[16];
+        let row = format!(
+            "| {track} | {}/21 | {}/21 | {} at {:.3} s | {} at {:.3} s |\n",
+            finishes(|pair| pair.baseline),
+            finishes(|pair| pair.candidate),
+            at_160.baseline.outcome,
+            at_160.baseline.seconds,
+            at_160.candidate.outcome,
+            at_160.candidate.seconds
+        );
+        assert!(readme.contains(&row), "{row}");
+    }
 }
