@@ -377,7 +377,12 @@ never brake: exit at 1.473 s, minimum clearance -0.001 m
 
 Braking for the turns saves 0.47 s here. Without it the vehicle enters the first turn at
 14.2 m/s, where the tightest path the limits allow has a radius of about 20 m. The turn
-has 15 m, so the vehicle leaves the road.
+has 15 m, so the vehicle leaves the road. To see where each strategy brakes and what it
+gains, open these drives [in a browser](#compare-two-drives-in-a-browser):
+
+```sh
+cargo run --locked --example viewer -- --pace > pace.html
+```
 
 - **Requests:** the closure is called every 10 ms, also at a standstill, and
   `observation.speed` is the current speed. The acceleration is in m/s², negative to
@@ -395,8 +400,8 @@ has 15 m, so the vehicle leaves the road.
   tightly the vehicle can turn, so braking before a turn helps. The numbers belong to
   this simulation and not to a real car.
 
-`simulate`, `compare`, `record`, saved logs and the comparison page work at constant
-speed only. A drive with changing speed has no recording and cannot be saved or replayed.
+`simulate`, `compare` and `record` work at constant speed only. To keep a drive with
+changing speed, use [`record_drive`](#record-a-drive-with-changing-speed).
 
 ## Record and replay a drive
 
@@ -471,7 +476,8 @@ The log holds the speed, the delay and every request without rounding, in at mos
 version stands for them. Version 1 is the left corner, 2 the right corner, 3 the
 S-bend and 4 the oval, all with the same layout. These numbers keep their meaning, so logs saved
 before there were several tracks replay as they did. `replay` rejects any other
-version and computes everything else again. It
+version, also 5, which is for [changing speed](#record-a-drive-with-changing-speed). It
+computes everything else again. It
 checks the log's structure and settings, that every request is finite, and that
 the drive uses exactly the requests in the log. There is no checksum: a log with
 changed values that passes these checks describes a different drive.
@@ -479,6 +485,59 @@ changed values that passes these checks describes a different drive.
 A replay equals the recording exactly with the same build on the same target.
 Another compiler or platform may round differently, which can change the numbers
 or end the drive at another tick, so that the log is rejected.
+
+### Record a drive with changing speed
+
+`Track::record_drive` takes the same closure and delay as `Track::drive` and has the same
+result and errors. `replay_drive` drives the log again without the closure:
+
+```rust,no_run
+use std::fs::File;
+use std::io::Write;
+
+use unitlap::{Controller, DriveCommand, PurePursuit, Track, replay_drive};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut steering = PurePursuit::new(4.0)?;
+    let recording = Track::LeftCorner.record_drive(
+        |observation| {
+            let speed = if observation.pose.y < 15.0 { 9.0 } else { 15.0 };
+            let acceleration = 5.0 * (speed - observation.speed);
+            let curvature = steering.step(observation).curvature;
+            DriveCommand::new(curvature, acceleration)
+        },
+        100,
+    )?;
+    File::create_new("paced.log")?.write_all(&recording.to_log())?;
+
+    let replayed = replay_drive(&std::fs::read("paced.log")?)?;
+    assert_eq!(replayed, recording);
+
+    let requests = replayed.requested_accelerations();
+    for (control, requested) in replayed.controls().iter().zip(requests) {
+        let speed = replayed.speeds()[control.time_ms];
+        println!("{} ms: {speed:.2} m/s, requested {requested:.2} m/s²", control.time_ms);
+    }
+    Ok(())
+}
+```
+
+A `DriveRecording` has the same `track()`, `run()`, `samples()`, `controls()` and
+`checkpoint_times_ms()` as a `Recording`, and also:
+
+- **`speeds()`** has the actual speed at every sample, through the one that ended the drive.
+  At a control tick it is the speed that the controller saw, and the request made there
+  changes the next one.
+- **`requested_accelerations()`** has the request at every control tick, before any limit. It
+  acts at once and until the next tick. What the vehicle did is the change from one speed to the
+  next. That is less than the request beyond the limits, and nothing at rest or at 20 m/s. If one of
+  these speeds is reached between two samples, the vehicle changes speed for only a part
+  of that millisecond.
+
+The log has format version 5 for every track and names the track in its header. It holds the
+delay and both parts of every request without rounding, in at most 24,016 bytes, and no
+results. `replay_drive` makes the same checks as `replay` and has the same limits on
+exactness. It reads only version 5, and `replay` reads only 1 to 4.
 
 ## Compare two drives in a browser
 
@@ -495,8 +554,17 @@ steering delays, 168 drives in about 13 MB. It opens on the left corner at 160 m
 where the original leaves the road. Another track or delay opens at its first exit, or at
 the start if both runs finish.
 
+With `--pace` it compares the drives of the [pace example](#choose-the-speed-too) on the
+oval, about 0.7 MB. It opens with 11 m/s all the way beside braking for the turns, and the
+choice at the top replaces the first with never braking:
+
+```sh
+cargo run --locked --example viewer -- --pace > pace.html
+```
+
 To compare your own drives, save each with `to_log()` as shown above and pass the two
-files. They must be from the same track and can differ in delay and speed:
+files. They must be from the same track and can differ in delay and speed. One or both can
+have a changing speed:
 
 ```sh
 cargo run --locked --example viewer -- a.log b.log > pair.html
@@ -519,8 +587,25 @@ status is not 0. The shell has emptied the output file by then.
   these rounded values, so it can be 1 mm off.
 - **Curvature** is the value at the current control tick and never a value between two. The
   page contains every digit and shows three decimals, or an exponent from 1000 1/m on.
+- **Curvature scale:** the plot reaches 0.1 1/m, or 0.25 1/m if a slower drive turns more
+  tightly.
 - **After the end** of the shorter drive its last values stay and are marked as held. The
   difference column shows dashes from then on.
+
+If at least one drive comes from `record_drive`, the page also has a plot of both speeds, and
+the table follows the speed and the acceleration:
+
+- **Speed** is the actual one at every millisecond, rounded to 1 mm/s. The difference is Run
+  B minus Run A, of these rounded values. The plot covers the speeds that the two drives
+  use, in steps of 5 m/s.
+- **Acceleration** is the actual change of speed over the millisecond that begins at the time
+  shown, in m/s² and rounded to 0.001. It is not the request: at rest and at 20 m/s it is 0, and
+  in the millisecond in which the vehicle gets there it is the average. The page does not
+  contain the requested accelerations. `requested_accelerations()` has them.
+- **Braking** is every time at which that acceleration is negative. Lines below the speeds show
+  it, Run A above Run B, each with a mark where it begins. Wide bands show it on the plans. The
+  two **Braking** buttons go to the next or the previous such mark of either run, and from the
+  last one on to the first.
 
 The scripts look up values and simulate nothing. The page needs JavaScript. It shows two
 drives at a time and only the built-in tracks.
@@ -602,7 +687,8 @@ The tests fix all 63 outcomes and the times around the first failure. They also
 repeat the sweep with position checks every 0.5 ms, which must keep every outcome
 and move no time by 1 ms or more. All 63 runs are also recorded and replayed. The
 2 m and 4 m lookaheads go through the same checks on every track. Drives with changing
-speed are checked against the equations of motion and also with checks every 0.5 ms.
+speed are checked against the equations of motion, recorded and replayed, and also run with
+checks every 0.5 ms.
 The files in `tests/` other than `cli.rs` use only the public interface.
 
 The tests of `examples/viewer` compare every number in the page with the recordings. The
