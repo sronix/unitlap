@@ -5,7 +5,7 @@
 
 use std::fmt::Display;
 
-use unitlap::{Control, DriveRecording, Recording, Run, Sample, Track};
+use unitlap::{CONTROL_PERIOD_MS, Control, DriveRecording, Recording, Run, Sample, Track};
 
 use crate::course::{Course, units};
 
@@ -60,6 +60,35 @@ impl Drive {
             Self::Constant(recording) => vec![recording.speed(); recording.samples().len()],
             Self::Paced(recording) => recording.speeds().to_vec(),
         }
+    }
+
+    /// The actual acceleration in m/s² over the millisecond that begins at each sample
+    /// but the last.
+    ///
+    /// It is measured, because limits, a stop and the highest speed can make it differ
+    /// from the request. Where the two agree, this is the request itself. The difference
+    /// of two speeds is off by up to about 1e-11 m/s², which varies from one millisecond
+    /// to the next, and rounding a value such as 0.0005 could then go either way.
+    fn accelerations(&self) -> Vec<f64> {
+        const SAME: f64 = 1e-9;
+        let speeds = self.speeds();
+        let steps = speeds.windows(2).enumerate();
+        steps
+            .map(|(time_ms, pair)| {
+                let measured = (pair[1] - pair[0]) * 1000.0;
+                let requested = match self {
+                    Self::Constant(_) => 0.0,
+                    Self::Paced(recording) => {
+                        recording.requested_accelerations()[time_ms / CONTROL_PERIOD_MS]
+                    }
+                };
+                if (measured - requested).abs() < SAME {
+                    requested
+                } else {
+                    measured
+                }
+            })
+            .collect()
     }
 }
 
@@ -140,7 +169,7 @@ pub fn drive(recording: &Drive, has_motion: bool) -> String {
     let end = samples.len() - 1;
     // One position at every control tick, and the one that ended the drive, once.
     let positions = || {
-        let ticks = samples[..end].iter().step_by(unitlap::CONTROL_PERIOD_MS);
+        let ticks = samples[..end].iter().step_by(CONTROL_PERIOD_MS);
         ticks.chain(&samples[end..])
     };
     let lowest = samples
@@ -153,7 +182,7 @@ pub fn drive(recording: &Drive, has_motion: bool) -> String {
         Drive::Paced(_) => "null".to_owned(),
     };
     let motion = if has_motion {
-        motion(&recording.speeds())
+        motion(recording)
     } else {
         String::new()
     };
@@ -177,17 +206,23 @@ pub fn drive(recording: &Drive, has_motion: bool) -> String {
     )
 }
 
-/// How the speed changes, from its values at every millisecond, in mm/s and mm/s².
+/// How the speed changes, in whole mm/s and mm/s². Halves are rounded away from zero.
 ///
 /// The acceleration at a time is the change of speed over the millisecond that begins
 /// there. If the vehicle stops or reaches its highest speed within that millisecond, it is
-/// the average, which is less than before. What the controller requested is not in here.
-fn motion(speeds: &[f64]) -> String {
-    let steps = || speeds.windows(2).map(|pair| [pair[0], pair[1]]);
+/// the average, which is less than before. The states and the braking follow from the
+/// rounded values, so they always agree with the numbers in the page.
+fn motion(recording: &Drive) -> String {
+    let speeds = recording.speeds();
+    let accelerations: Vec<i64> = recording
+        .accelerations()
+        .into_iter()
+        .map(millimetres)
+        .collect();
     // What the vehicle does from each of these times on.
     let mut states: Vec<(usize, &str)> = Vec::new();
-    for (time, step) in steps().enumerate() {
-        let state = match (acceleration(step), step[1]) {
+    for (time, &acceleration) in accelerations.iter().enumerate() {
+        let state = match (acceleration, speeds[time + 1]) {
             (..0, _) => "braking",
             (1.., _) => "accelerating",
             (0, 0.0) => "at rest",
@@ -207,7 +242,7 @@ fn motion(speeds: &[f64]) -> String {
         r#","range":{},"speeds":{},"accelerations":{},"states":{},"braking":{}"#,
         list([slowest, fastest].map(millimetres)),
         list(speeds.iter().map(|&speed| millimetres(speed))),
-        list(steps().map(acceleration)),
+        list(&accelerations),
         list(
             states
                 .iter()
@@ -215,12 +250,6 @@ fn motion(speeds: &[f64]) -> String {
         ),
         list(braking.map(|((from, _), to)| list([from, &to]))),
     )
-}
-
-/// The change of speed over one millisecond as mm/s². Rounding hides changes in the last
-/// digits of a speed that a controller tries to hold.
-fn acceleration([from, to]: [f64; 2]) -> i64 {
-    millimetres((to - from) * 1000.0)
 }
 
 fn millimetres(metres: f64) -> i64 {

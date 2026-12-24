@@ -435,6 +435,107 @@ fn holding_a_speed_with_rounding_errors_is_steady() {
     assert_eq!(field(&json, "range"), "[11000,11000]");
 }
 
+/// The case has to be the same for the whole drive, whatever the speeds round to.
+#[test]
+fn accelerations_that_round_either_way_do_not_flicker() {
+    let half = 0.000_5_f64;
+    for (requested, shown) in [
+        (half, 1),
+        (half.next_down(), 0),
+        (half.next_up(), 1),
+        (0.000_499, 0),
+        (0.001_5, 2),
+        (0.002_5, 3),
+        (0.0, 0),
+        // Beyond the limits, which are 4 and -8 m/s².
+        (3.999_5, 4000),
+        (4.000_5, 4000),
+        (7.999_5, 8000),
+        (8.000_5, 8000),
+    ] {
+        for sign in [1, -1] {
+            let shown = if sign == 1 { shown.min(4000) } else { -shown };
+            let mut steering = PurePursuit::new(4.0).expect("valid lookahead");
+            let controller = |observation: &unitlap::Observation| {
+                let curvature = steering.step(observation).curvature;
+                DriveCommand::new(curvature, f64::from(sign) * requested)
+            };
+            let recording = Track::Oval.record_drive(controller, 0);
+            let recording = Drive::Paced(recording.expect("valid commands"));
+            let json = data::drive(&recording, true);
+            assert_shows_motion(&json, &recording);
+
+            let speeds = recording.speeds();
+            let is_free = |pair: &[f64]| pair[1] > 0.0 && pair[1] < TOP_SPEED;
+            let free = speeds.windows(2).take_while(|pair| is_free(pair)).count();
+            assert!(free > 1000, "{requested}");
+            let accelerations = numbers(&json, "accelerations");
+            let expected = f64::from(shown);
+            assert!(accelerations[..free].iter().all(|&value| value == expected));
+            // It can only stop after that, within a millisecond, and then rests.
+            assert!(
+                accelerations
+                    .iter()
+                    .skip(free + 1)
+                    .all(|&value| value == 0.0)
+            );
+
+            let braking = field(&json, "braking");
+            assert_eq!(braking != "[]", shown < 0, "{sign} * {requested}");
+            assert!(braking == "[]" || braking.starts_with("[[0,"), "{braking}");
+            assert!(!braking.contains("],["), "{braking}");
+        }
+    }
+}
+
+#[test]
+fn a_half_is_stable_at_rest_at_the_highest_speed_and_when_leaving_it() {
+    // At rest nothing brakes, and leaving it counts from its first millisecond on.
+    let mut requests = [-8.0, -0.000_5, 0.000_5, 0.0]
+        .into_iter()
+        .flat_map(|acceleration| [acceleration; 200])
+        .chain(std::iter::repeat(0.0));
+    let controller =
+        |_: &unitlap::Observation| DriveCommand::new(0.0, requests.next().expect("never ends"));
+    let recording = Track::LeftCorner.record_drive(controller, 0);
+    let recording = Drive::Paced(recording.expect("valid commands"));
+    assert_eq!(
+        field(&data::drive(&recording, true), "states"),
+        r#"[[0,"braking"],[1375,"at rest"],[4000,"accelerating"],[6000,"steady"]]"#
+    );
+
+    // Stays at 20 m/s for five ticks and then slows down by a half.
+    let mut steering = PurePursuit::new(4.0).expect("valid lookahead");
+    let mut at_top = 0;
+    let recording = Track::LeftCorner.record_drive(
+        |observation| {
+            let curvature = steering.step(observation).curvature;
+            at_top += usize::from(observation.speed == TOP_SPEED);
+            let acceleration = if observation.pose.y < 14.5 {
+                (12.11 - observation.speed) / 0.01
+            } else if at_top == 0 {
+                4.0
+            } else if at_top <= 5 {
+                0.000_5
+            } else {
+                -0.000_5
+            };
+            DriveCommand::new(curvature, acceleration)
+        },
+        0,
+    );
+    let recording = Drive::Paced(recording.expect("valid commands"));
+    let json = data::drive(&recording, true);
+    assert_shows_motion(&json, &recording);
+    let states = field(&json, "states");
+    let (_, after) = states.split_once(r#""at 20 m/s"],["#).expect("gets there");
+    let (time, state) = after.split_once(',').expect("a time and a state");
+    assert_eq!(state, r#""braking"]]"#, "{states}");
+    let end = recording.samples().len() - 1;
+    let braking = field(&json, "braking");
+    assert!(braking.ends_with(&format!("[{time},{end}]]")), "{braking}");
+}
+
 #[test]
 fn old_and_new_logs_can_be_compared_in_either_order() {
     for &track in Track::ALL {

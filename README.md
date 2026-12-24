@@ -530,9 +530,9 @@ A `DriveRecording` has the same `track()`, `run()`, `samples()`, `controls()` an
   changes the next one.
 - **`requested_accelerations()`** has the request at every control tick, before any limit. It
   acts at once and until the next tick. What the vehicle did is the change from one speed to the
-  next. That is less than the request beyond the limits, and nothing at rest or at 20 m/s. If one of
-  these speeds is reached between two samples, the vehicle changes speed for only a part
-  of that millisecond.
+  next. That is less than the request beyond the limits, and nothing while the vehicle stays
+  at rest or at 20 m/s. If one of these speeds is reached between two samples, the vehicle
+  changes speed for only a part of that millisecond.
 
 The log has format version 5 for every track and names the track in its header. It holds the
 delay and both parts of every request without rounding, in at most 24,016 bytes, and no
@@ -599,11 +599,14 @@ the table follows the speed and the acceleration:
   B minus Run A, of these rounded values. The plot covers the speeds that the two drives
   use, in steps of 5 m/s.
 - **Acceleration** is the actual change of speed over the millisecond that begins at the time
-  shown, in m/s² and rounded to 0.001. It is not the request: at rest and at 20 m/s it is 0, and
-  in the millisecond in which the vehicle gets there it is the average. The page does not
-  contain the requested accelerations. `requested_accelerations()` has them.
-- **Braking** is every time at which that acceleration is negative. Lines below the speeds show
-  it, Run A above Run B, each with a mark where it begins. Wide bands show it on the plans. The
+  shown, in m/s², rounded to 0.001 with halves away from zero. It is not the request: it is 0
+  while the vehicle stays at rest or at 20 m/s, and in the millisecond in which it gets there
+  it is the average. At the moment it leaves one of these speeds, the value is already that
+  of the millisecond that follows. No millisecond follows the end of a drive, so there the
+  value of the last one stays. The page does not contain the requested accelerations.
+  `requested_accelerations()` has them.
+- **Braking** is every millisecond in which that rounded acceleration is negative. Braking with
+  less than 0.0005 m/s² is therefore not marked. Lines below the speeds show it, Run A above Run B, each with a mark where it begins. Wide bands show it on the plans. The
   two **Braking** buttons go to the next or the previous such mark of either run, and from the
   last one on to the first.
 
