@@ -146,7 +146,7 @@ const TEMPLATE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
   <text class="strong revised" x="222" y="-180">4 m lookahead</text>
   <text x="228" y="-10"><tspan class="strong">Exit</tspan> @original-seconds@ s</text>
   <text class="end" x="400" y="-258"><tspan class="strong">Finish</tspan> @revised-seconds@ s</text>
-  <text class="minor wide end" x="400" y="-10">Road edge</text>
+  <text class="minor wide" x="4" y="-10">Road edge</text>
   <text class="minor end" x="-8" y="-216">1.0 m</text>
   <text class="minor end" x="-8" y="-106">0.5</text>
   <text class="minor end" x="-8" y="4">0</text>
