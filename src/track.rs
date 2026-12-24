@@ -379,13 +379,18 @@ mod tests {
         }
     }
 
-    /// Every point of an arc is equally far from its center.
+    /// Every point of an arc is equally far from its center, so the start of the arc
+    /// counts there.
     #[test]
-    fn the_start_of_the_turn_wins_at_its_center() {
+    fn the_start_of_an_arc_wins_at_its_center() {
         for (track, y) in [(LeftCorner, 15.0), (RightCorner, -13.0), (SBend, 15.0)] {
             assert_close(track.locate(0.0, y).distance, 0.0);
             assert_close(track.locate(0.0, y).offset, y.abs());
         }
+        let second_center = (S_BEND_END.0, S_BEND_END.1 - 15.0);
+        let position = SBend.locate(second_center.0, second_center.1);
+        assert_close(position.distance, 15.0 * FRAC_PI_4);
+        assert_close(position.offset, 15.0);
     }
 
     #[test]
