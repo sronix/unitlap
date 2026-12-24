@@ -33,6 +33,13 @@ cargo run --locked --example tracks   # the same comparison on every track
 cargo run --locked --example lap      # one timed lap of a closed circuit
 ```
 
+To step through the drives yourself, write the [comparison page](#compare-two-drives-in-a-browser)
+and open it in a browser:
+
+```sh
+cargo run --locked --example viewer > viewer.html
+```
+
 Then try a correction. This controller aims 2 m ahead like the original and damps
 its steering. It finishes with 160 ms of delay. Copy and run it from a Unix shell.
 
@@ -371,6 +378,48 @@ A replay equals the recording exactly with the same build on the same target.
 Another compiler or platform may round differently, which can change the numbers
 or end the drive at another tick, so that the log is rejected.
 
+## Compare two drives in a browser
+
+`examples/viewer` prints one HTML file that plays two drives side by side on one clock.
+The file holds its data, styles and scripts and loads nothing else, so it works offline
+and from disk.
+
+```sh
+cargo run --locked --example viewer > viewer.html
+```
+
+This page has the 2 m and the 4 m lookahead at 11 m/s on all four tracks at all 21
+steering delays, 168 drives in about 13 MB. It opens on the left corner at 160 ms, paused
+where the original leaves the road. Another track or delay opens at its first exit, or at
+the start if both runs finish.
+
+To compare your own drives, save each with `to_log()` as shown above and pass the two
+files. They must be from the same track and can differ in delay and speed:
+
+```sh
+cargo run --locked --example viewer -- a.log b.log > pair.html
+```
+
+The page calls them Run A and Run B and does not contain the file names. If a log cannot be
+used, the reason goes to standard error, nothing goes to standard output and the exit
+status is not 0. The shell has emptied the output file by then.
+
+- **Moving in time:** drag the timeline or the chart, or press an exit, finish, checkpoint
+  or lowest clearance to go exactly there. With the timeline focused, the arrow keys move
+  by 1 ms. Playback runs at full speed or slower.
+- **Times** are whole milliseconds, as recorded.
+- **Positions** are rounded to 1 mm, one every 10 ms and one at the end. The disk moves in a
+  straight line between them.
+- **Clearance** is there for every millisecond, rounded to 1 mm. A disk that is
+  over the edge by less than half of that shows -0.001 m, so an exit never reads as zero.
+- **Curvature** is the value at the current control tick and never a value between two. The
+  page contains every digit and shows three decimals, or an exponent from 1000 1/m on.
+- **After the end** of the shorter drive its last values stay and are marked as held. There
+  is no difference between the runs from then on.
+
+The scripts look up values and simulate nothing. The page needs JavaScript and a browser
+from 2024 or later. It shows two drives at a time and only the built-in tracks.
+
 ## The experiment
 
 `cargo run --locked` prints this experiment, which uses the left corner only.
@@ -455,6 +504,14 @@ repeat the sweep with position checks every 0.5 ms, which must keep every outcom
 and move no time by 1 ms or more. All 63 runs are also recorded and replayed. The
 2 m and 4 m lookaheads go through the same checks on every track.
 The files in `tests/` other than `cli.rs` use only the public interface.
+
+The tests of `examples/viewer` compare every number in the page with the recordings. The
+lookups and the playback in its `model.js` have their own tests, which need Node.js and are
+not part of CI:
+
+```sh
+node --test examples/viewer/model.test.mjs
+```
 
 `docs/corner-replay.svg` is printed by `examples/render_replay.rs`. Changes to that
 example, the pure pursuit controller or the simulator can make the image out of
