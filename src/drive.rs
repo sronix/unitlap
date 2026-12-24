@@ -209,8 +209,9 @@ fn finite(command: DriveCommand, seconds: f64) -> Result<DriveCommand, DriveErro
 /// Every value is worked out from the start of the tick, so nothing adds up from one
 /// position check to the next.
 ///
-/// The stepping loop is generic and compiled in the crate that calls it. Without
-/// `#[inline]` the methods that it uses would stay calls, which slows down every drive.
+/// The stepping loop is generic and compiled in the crate that calls it. `#[inline]` on
+/// everything that a tick at constant speed needs, [`limited`] included, lets the
+/// compiler see there that the speed does not change.
 pub(crate) struct Ramp {
     start: f64,
     end: f64,
@@ -225,14 +226,19 @@ impl Ramp {
     #[inline]
     pub fn new(start: f64, acceleration: f64, samples_per_second: usize) -> Self {
         let acceleration = acceleration.clamp(-MAX_BRAKING, MAX_ACCELERATION);
-        let end = limited(start + acceleration * (1.0 / CONTROLS_PER_SECOND as f64));
+        let end = if acceleration == 0.0 {
+            start
+        } else {
+            limited(start + acceleration * (1.0 / CONTROLS_PER_SECOND as f64))
+        };
         let samples_per_second = samples_per_second as f64;
+        let is_steady = acceleration == 0.0 || start == end;
         Self {
             start,
             end,
             acceleration,
             samples_per_second,
-            steady_step: (start == end).then_some(start / samples_per_second),
+            steady_step: is_steady.then_some(start / samples_per_second),
         }
     }
 
@@ -282,6 +288,7 @@ impl Ramp {
     }
 }
 
+#[inline]
 fn limited(speed: f64) -> f64 {
     speed.clamp(0.0, MAX_SPEED)
 }

@@ -198,6 +198,10 @@ impl Observer for () {
 /// Drives `track` once, applying each steering request `delay_controls`
 /// control periods after it was made. The steering is straight until the first
 /// request arrives. The numbers are not checked, so this stays inside the crate.
+///
+/// It stays a function of its own because the study took 1.7 times as long in a release
+/// build when the compiler merged the loop into its caller.
+#[inline(never)]
 pub(crate) fn drive(
     controller: &mut (impl Controller + ?Sized),
     track: Track,
