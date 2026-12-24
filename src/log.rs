@@ -5,11 +5,23 @@ use std::error::Error;
 use std::fmt;
 
 use crate::sim::{MAX_CONTROLS, RunError, SUPPORTED_SPEEDS};
+use crate::track::Track;
 
 const MAGIC: &[u8; 8] = b"unitlap\0";
-/// Covers the layout and what a log leaves out: the course, the start, the
-/// timing and the vehicle model. Change it when any of them changes.
-const VERSION: u16 = 1;
+
+/// The format version of a drive on `track`.
+///
+/// It covers the layout and what a log leaves out: the track, the start, the
+/// timing and the vehicle model. Saved logs depend on these numbers, so none may
+/// get another meaning. A new track, or a change to anything they stand for, needs
+/// a new number.
+fn version(track: Track) -> u16 {
+    match track {
+        Track::LeftCorner => 1,
+        Track::RightCorner => 2,
+        Track::SBend => 3,
+    }
+}
 
 /// Why a log cannot be replayed.
 #[derive(Clone, Copy, Debug)]
@@ -61,7 +73,7 @@ impl fmt::Display for ReplayError {
         match self {
             Self::NotALog => f.write_str("not a unitlap log"),
             Self::UnsupportedVersion { version } => {
-                write!(f, "unsupported log version {version}: expected {VERSION}")
+                write!(f, "unsupported log version {version}: expected 1, 2 or 3")
             }
             Self::Truncated => f.write_str("the log is incomplete"),
             Self::TrailingBytes { count } => {
@@ -100,6 +112,7 @@ impl Error for ReplayError {}
 /// A log whose size, version and speed have been checked. The delay and the
 /// requests are checked by the simulation.
 pub struct Log<'a> {
+    pub track: Track,
     pub speed: f64,
     pub delay_ms: usize,
     requests: &'a [[u8; 8]],
@@ -112,6 +125,7 @@ impl Log<'_> {
 }
 
 pub fn encode(
+    track: Track,
     speed: f64,
     delay_ms: usize,
     requests: impl ExactSizeIterator<Item = f64>,
@@ -119,7 +133,7 @@ pub fn encode(
     // Recordings have at most MAX_DELAY_MS and MAX_CONTROLS, so both fit.
     let (delay_ms, count) = (delay_ms as u16, requests.len() as u16);
     let mut log = Vec::from(MAGIC);
-    log.extend(VERSION.to_le_bytes());
+    log.extend(version(track).to_le_bytes());
     log.extend(delay_ms.to_le_bytes());
     log.extend(speed.to_le_bytes());
     log.extend(count.to_le_bytes());
@@ -129,10 +143,9 @@ pub fn encode(
 
 pub fn decode(bytes: &[u8]) -> Result<Log<'_>, ReplayError> {
     let mut rest = bytes.strip_prefix(MAGIC).ok_or(ReplayError::NotALog)?;
-    let version = u16::from_le_bytes(take(&mut rest)?);
-    if version != VERSION {
-        return Err(ReplayError::UnsupportedVersion { version });
-    }
+    let saved = u16::from_le_bytes(take(&mut rest)?);
+    let track = Track::ALL.iter().find(|&&track| version(track) == saved);
+    let &track = track.ok_or(ReplayError::UnsupportedVersion { version: saved })?;
     let delay_ms = u16::from_le_bytes(take(&mut rest)?).into();
     let speed = f64::from_le_bytes(take(&mut rest)?);
     if !SUPPORTED_SPEEDS.contains(&speed) {
@@ -146,6 +159,7 @@ pub fn decode(bytes: &[u8]) -> Result<Log<'_>, ReplayError> {
     let requests = available.get(..count).ok_or(ReplayError::Truncated)?;
     match rest.len() - size_of_val(requests) {
         0 => Ok(Log {
+            track,
             speed,
             delay_ms,
             requests,

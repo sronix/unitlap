@@ -376,7 +376,7 @@ fn unsupported_settings_and_counts_in_a_log_are_rejected() {
         rejection(&with(&saved, 0, b"U")),
         ReplayError::NotALog
     ));
-    for rejected in [0, 2, 256, u16::MAX] {
+    for rejected in [0, 4, 256, 512, 768, u16::MAX] {
         assert!(matches!(
             rejection(&with(&saved, VERSION, &rejected.to_le_bytes())),
             ReplayError::UnsupportedVersion { version } if version == rejected
@@ -443,8 +443,8 @@ fn replay_errors_say_what_is_wrong() {
     for (log, message) in [
         (Vec::new(), "not a unitlap log"),
         (
-            with(&saved, VERSION, &[2]),
-            "unsupported log version 2: expected 1",
+            with(&saved, VERSION, &[4]),
+            "unsupported log version 4: expected 1, 2 or 3",
         ),
         (saved[..100].to_vec(), "the log is incomplete"),
         (
