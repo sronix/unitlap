@@ -20,6 +20,7 @@ fn version(track: Track) -> u16 {
         Track::LeftCorner => 1,
         Track::RightCorner => 2,
         Track::SBend => 3,
+        Track::Oval => 4,
     }
 }
 
@@ -73,7 +74,10 @@ impl fmt::Display for ReplayError {
         match self {
             Self::NotALog => f.write_str("not a unitlap log"),
             Self::UnsupportedVersion { version } => {
-                write!(f, "unsupported log version {version}: expected 1, 2 or 3")
+                write!(
+                    f,
+                    "unsupported log version {version}: expected 1, 2, 3 or 4"
+                )
             }
             Self::Truncated => f.write_str("the log is incomplete"),
             Self::TrailingBytes { count } => {

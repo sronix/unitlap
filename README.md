@@ -29,7 +29,8 @@ git clone https://github.com/sronix/unitlap.git
 cd unitlap
 cargo run --locked                    # compare the controllers
 cargo run --locked --example replay   # the last second before the exit
-cargo run --locked --example tracks   # the same comparison on three tracks
+cargo run --locked --example tracks   # the same comparison on every track
+cargo run --locked --example lap      # one timed lap of a closed circuit
 ```
 
 Then try a correction. This controller aims 2 m ahead like the original and damps
@@ -184,15 +185,17 @@ sampled delays. It says nothing about other courses or the delays in between.
 
 ## Drive on other tracks
 
-There are three built-in tracks. Each has a 25 m straight before the turns, a 35 m
-straight after them and a road 4 m wide. The vehicle, the speed of 11 m/s and the
-rules are the same on all three.
+There are four built-in tracks. The first three are open courses with a 25 m
+straight before the turns and a 35 m straight after them. The oval is a closed
+circuit, described [below](#drive-a-timed-lap). The road is 4 m wide, and the
+vehicle, the speed of 11 m/s and the other rules are the same on all four.
 
 | Track | Turns (centerline radius) |
 | --- | --- |
 | `Track::LeftCorner` | 90° left (15 m) |
 | `Track::RightCorner` | 90° right (13 m) |
 | `Track::SBend` | 45° left, then 45° right (15 m each) |
+| `Track::Oval` | 180° left, twice (15 m each) |
 
 `simulate`, `compare` and `record` drive on the left corner. `Track` has methods
 with the same names for any track, so one test can cover all of them:
@@ -221,11 +224,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | left corner | 16/21 | 21/21 | exit at 4.329 s | finish at 7.600 s |
 | right corner | 17/21 | 21/21 | finish at 7.438 s | finish at 7.326 s |
 | S-bend | 16/21 | 21/21 | exit at 4.074 s | finish at 7.608 s |
+| oval | 12/21 | 20/21 | exit at 2.966 s | finish at 12.211 s |
 
-With 160 ms of delay, the 2 m lookahead leaves the road on the left corner and the
-S-bend but finishes the tighter right corner, where it first fails at 170 ms. These
-are results on three tracks at the sampled delays. They do not show that 4 m is
-better on every track.
+With 160 ms of delay, the 2 m lookahead leaves the road on the left corner, the
+S-bend and the oval but finishes the tighter right corner, where it first fails at
+170 ms. On the oval it fails at every sampled delay from 120 ms on. The 4 m lookahead
+fails only once, on the oval at 200 ms. These are results on four tracks at the
+sampled delays. They do not show that 4 m is better on every track.
 
 The simulation tells each `Observation` its track, so a controller needs no change.
 Code that builds an `Observation` by hand, for example to test a controller, now
@@ -240,6 +245,49 @@ let pose = Pose { x: -10.0, y: 0.5, heading: 0.0 };
 let on_left_corner = Observation::new(pose, 11.0);
 let on_s_bend = Track::SBend.observation(pose, 11.0);
 ```
+
+## Drive a timed lap
+
+`Track::Oval` is a closed circuit, driven counterclockwise: two 20 m straights joined
+by two half circles with a 15 m centerline radius. A lap is about 134 m long. The
+drive starts halfway along the lower straight, and it finishes when the vehicle has
+passed three checkpoints in order and then crosses the start line again. Positions
+are in metres; the vehicle starts along +x, and +y is to its left.
+
+| Gate | Where | Center | Direction |
+| --- | --- | --- | --- |
+| Checkpoint 1 | halfway around the first turn | (0, 15) | +y |
+| Checkpoint 2 | halfway along the upper straight | (-25, 30) | -x |
+| Checkpoint 3 | halfway around the second turn | (-50, 15) | -y |
+| Finish | the start line | (-25, 0) | +x |
+
+`cargo run --locked --example lap` records a lap with the 4 m lookahead and 160 ms of
+steering delay, the delay at which the 2 m lookahead leaves the left corner. It
+replays the lap from its log, checks that both are equal and prints the times:
+
+```text
+checkpoint 1 at 3.054 s
+checkpoint 2 at 6.106 s
+checkpoint 3 at 9.159 s
+finish at 12.211 s, minimum clearance 1.003 m
+
+Replayed exactly from 9798 bytes
+```
+
+- **Gates:** each one runs across the road from edge to edge and counts only in the
+  driving direction and in its turn. Crossing it backwards, again or too early
+  changes nothing, and leaving the start is not a crossing.
+- **Times:** a gate counts at the first position check on the line or past it, and
+  there is a check every millisecond. The lap time is `run().seconds`, and
+  `checkpoint_times_ms()` on a recording has the three times before it.
+- **Exits:** a drive that leaves the road ends there without a lap time. Its recording
+  keeps the times of the checkpoints it reached. A gate does not count if the same
+  check finds the vehicle off the road.
+
+A drive is one lap by one vehicle from a flying start: it is at full speed from the
+first moment, and the speed never changes. The lap times therefore differ only by the
+path taken, which makes them a poor measure of a controller. Whether it stays on the
+road, and with how much clearance, says more.
 
 ## Record and replay a drive
 
@@ -278,6 +326,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   controller.
 - **`samples()`** has the position, heading and clearance at every millisecond,
   from 0 through the check that ended the run. Iterate it to play the drive back.
+- **`checkpoint_times_ms()`** has the times at which the drive passed the checkpoints
+  of the oval. It is empty on the other tracks.
 - **`controls()`** has one entry every 10 ms: the curvature the controller
   requested, before the limit, and the curvature applied from that moment to the
   next entry, after the limit and the delay.
@@ -309,8 +359,8 @@ back.
 
 The log holds the speed, the delay and every request without rounding, in at most
 12,022 bytes. The track, start, timing and vehicle model are not in it; the format
-version stands for them. Version 1 is the left corner, 2 the right corner and 3 the
-S-bend, all with the same layout. These numbers keep their meaning, so logs saved
+version stands for them. Version 1 is the left corner, 2 the right corner, 3 the
+S-bend and 4 the oval, all with the same layout. These numbers keep their meaning, so logs saved
 before there were several tracks replay as they did. `replay` rejects any other
 version and computes everything else again. It
 checks the log's structure and settings, that every request is finite, and that
@@ -355,7 +405,7 @@ could in principle finish again.
 The controller settings were picked by hand, and `revised` was compared on the
 same corner that exposed the failure. The model has no tire slip, braking,
 sensor error or traffic. The results say nothing about courses other than the
-three built-in tracks or about the safety of a real vehicle.
+four built-in tracks or about the safety of a real vehicle.
 
 ## Command output
 
