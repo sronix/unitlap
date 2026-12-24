@@ -31,12 +31,12 @@ const PLOT_TOLERANCE: f64 = 0.0005;
 /// type and fewer labels.
 const TEMPLATE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 410" role="img" aria-labelledby="title desc">
 <title id="title">Two simulated drives through one corner with @delay@ ms of steering delay</title>
-<desc id="desc">A plan of the corner and a plot of the clearance between the vehicle and the road edge over time. Both drives are at 11 m/s. With a 2 m lookahead the vehicle runs wide, recovers, then leaves the road at @original-seconds@ s. With a 4 m lookahead it keeps at least 1 m of clearance and finishes at @revised-seconds@ s.</desc>
+<desc id="desc">A plan of the corner and a plot of the clearance between the vehicle and the road edge over time. Both drives are at 11 m/s. With a 2 m lookahead the vehicle runs wide, recovers, then leaves the road at @original-seconds@ s. At that moment the vehicle with a 4 m lookahead is @gap@ m clear of the edge. It keeps at least 1 m of clearance and finishes at @revised-seconds@ s.</desc>
 <!-- Printed by examples/render_replay.rs. Change that file, not this one. -->
 <style>
   svg { --paper: #f7f4ed; --ink: #1d1b18; --line: #a39c8f; --original: #cf3a10; --revised: #1743b5 }
   text { font: 13px "Helvetica Neue", Helvetica, Arial, sans-serif; font-variant-numeric: tabular-nums; fill: var(--ink) }
-  .title { font-size: 19px; font-weight: 700; letter-spacing: -.2px }
+  .title { font-size: 17px; font-weight: 700; letter-spacing: -.1px }
   .strong { font-weight: 700 }
   .minor { font-size: 12px; fill: #5f594f }
   .plot text { paint-order: stroke; stroke: var(--paper); stroke-width: 4 }
@@ -59,6 +59,7 @@ const TEMPLATE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
   .callout { fill: none; stroke: var(--ink); stroke-width: 1.3 }
   .callout, .disk.original { transform: translate(@original-end@) }
   .disk.revised { transform: translate(@revised-end@) }
+  .rule { stroke-width: 1.4; stroke-linecap: round; stroke-dasharray: 0 4.5 }
   .clock { visibility: hidden }
   @media (prefers-reduced-motion: no-preference) {
     .disk, .clock { animation: @loop@ linear infinite }
@@ -72,6 +73,10 @@ const TEMPLATE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
     .second { transform: translateY(4px) }
     .trace { stroke-width: 3.6 }
     .plan .trace { stroke-width: 5 }
+    .plot circle { r: 5.5px }
+    .rule { stroke-width: 2.4; stroke-dasharray: 0 7 }
+    .hair { stroke-width: 1.4 }
+    .note { font-size: 21px; transform: translateY(6px) }
     .wide { display: none }
   }
   @keyframes clock { 0% { transform: none } @revised-percent@, 100% { transform: translate(@revised-clock@px) } }
@@ -94,13 +99,13 @@ const TEMPLATE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
 <g transform="translate(40 128)">
   <path class="trace original" d="M0-4.5H34"/>
   <circle class="original" cx="17" cy="-4.5" r="6.3"/>
-  <text x="44">2 m lookahead</text>
+  <text x="44">2 m lookahead<tspan class="minor wide" dx="6">original</tspan></text>
 </g>
 <g transform="translate(40 158)">
   <path class="trace revised" d="M0-4.5H34"/>
   <circle class="paper" cx="17" cy="-4.5" r="6.3"/>
   <circle class="revised" cx="17" cy="-4.5" r="5.3"/>
-  <text x="44">4 m lookahead</text>
+  <text x="44">4 m lookahead<tspan class="minor wide" dx="6">revised</tspan></text>
 </g>
 
 <g class="plan" transform="translate(215 372) scale(.7)">
@@ -121,31 +126,33 @@ const TEMPLATE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
   <text class="minor" x="40" y="350">Start</text>
   <text class="minor" x="222" y="262">15 m radius</text>
   <path d="M336 22H346M342 278H350" stroke-width=".9"/>
-  <text class="strong" x="350" y="26">Finish</text>
-  <text x="350" y="42">@revised-seconds@ s</text>
-  <text class="strong" x="354" y="282">Exit</text>
-  <text x="354" y="298">@original-seconds@ s</text>
+  <text class="minor" x="350" y="26">Finish</text>
+  <text class="minor" x="354" y="282">Exit</text>
 </g>
 
-<text class="strong" x="430" y="52">Clearance to the road edge</text>
-<g class="plot" transform="translate(430 352)">
+<text class="title" x="420" y="52">Clearance to the road edge</text>
+<g class="plot" transform="translate(420 352)">
   <path class="hair" d="M0-110H400M0-220H400"/>
   <rect width="400" height="8" fill="url(#hatch)"/>
   <path class="trace original" d="@original-plot@"/>
   <path class="trace revised" d="@revised-plot@"/>
-  <!-- A line at the current time and a veil over what is still ahead. -->
+  <!-- A veil over what is still ahead, with a pointer on the time axis. -->
   <g class="clock">
-    <rect y="-250" width="430" height="249" class="paper" opacity=".62"/>
-    <path d="M0-250V0"/>
+    <rect class="paper" y="-250" width="440" height="249" opacity=".5"/>
+    <path class="hair" d="M0-250V0"/>
+    <path d="M0 1L4.5 9H-4.5Z" style="fill:var(--ink);stroke:none"/>
   </g>
+  <path class="rule" d="M@original-clock@ 0V@gap-height@"/>
   <path d="M0 0H400" stroke-width="1.5"/>
   <circle class="original" cx="@original-clock@" cy="@original-height@" r="4"/>
   <circle class="paper" cx="@revised-clock@" cy="@revised-height@" r="4"/>
   <circle class="revised" cx="@revised-clock@" cy="@revised-height@" r="4"/>
-  <text class="strong original end" x="190" y="-66">2 m lookahead</text>
-  <text class="strong revised" x="222" y="-180">4 m lookahead</text>
-  <text x="228" y="-10"><tspan class="strong">Exit</tspan> @original-seconds@ s</text>
-  <text class="end" x="400" y="-258"><tspan class="strong">Finish</tspan> @revised-seconds@ s</text>
+  <circle class="paper" cx="@original-clock@" cy="@gap-height@" r="4"/>
+  <circle class="revised" cx="@original-clock@" cy="@gap-height@" r="4"/>
+  <text class="strong revised" x="228" y="-160">@gap@ m clear</text>
+  <text class="minor note" x="228" y="-144">as the original exits</text>
+  <text x="228" y="-10"><tspan class="strong original">Exit</tspan> @original-seconds@ s</text>
+  <text class="end" x="400" y="-258"><tspan class="strong revised">Finish</tspan> @revised-seconds@ s</text>
   <text class="minor wide" x="4" y="-10">Road edge</text>
   <text class="minor end" x="-8" y="-216">1.0 m</text>
   <text class="minor end" x="-8" y="-106">0.5</text>
@@ -168,6 +175,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     let svg = TEMPLATE
         .replace("@delay@", &DELAY_MS.to_string())
         .replace("@loop@", &format!("{LOOP_MS}ms"));
+    // What the revised drive has left at the moment the original one exits.
+    let gap = revised.samples()[original.samples().len() - 1].clearance;
+    let svg = svg
+        .replace("@gap@", &format!("{gap:.2}"))
+        .replace("@gap-height@", &plot_y(gap));
     let svg = fill(&svg, "original", &original);
     let svg = fill(&svg, "revised", &revised);
     io::stdout().write_all(svg.as_bytes())?;
