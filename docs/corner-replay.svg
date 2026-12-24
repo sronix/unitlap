@@ -1,0 +1,254 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 410" role="img" aria-labelledby="title desc">
+<title id="title">Two simulated drives through one corner with 160 ms of steering delay</title>
+<desc id="desc">A plan of the corner and a plot of the clearance between the vehicle and the road edge over time. Both drives are at 11 m/s. With a 2 m lookahead the vehicle runs wide, recovers, then leaves the road at 4.329 s. At that moment the vehicle with a 4 m lookahead is 1.08 m clear of the edge. It keeps at least 1 m of clearance and finishes at 7.600 s.</desc>
+<!-- Printed by examples/render_replay.rs. Change that file, not this one. -->
+<style>
+  svg { --paper: #f7f4ed; --ink: #1d1b18; --line: #a39c8f; --original: #cf3a10; --revised: #1743b5 }
+  text { font: 13px "Helvetica Neue", Helvetica, Arial, sans-serif; font-variant-numeric: tabular-nums; fill: var(--ink) }
+  .title { font-size: 17px; font-weight: 700; letter-spacing: -.1px }
+  .strong { font-weight: 700 }
+  .minor { font-size: 12px; fill: #5f594f }
+  .plot text { paint-order: stroke; stroke: var(--paper); stroke-width: 4 }
+  .end { text-anchor: end }
+  .middle { text-anchor: middle }
+  .original { fill: var(--original) }
+  .revised { fill: var(--revised) }
+  path { fill: none; stroke: var(--ink) }
+  .paper { fill: var(--paper) }
+  .road { stroke: #e6e0d4 }
+  .light { stroke: var(--paper) }
+  .hair { stroke: var(--line); stroke-width: .75 }
+  .trace { stroke-width: 2.4; stroke-linejoin: round }
+  .trace.original { fill: none; stroke: var(--original) }
+  .trace.revised { fill: none; stroke: var(--revised); stroke-dasharray: 7 2.5 }
+  circle.revised { fill: none; stroke: var(--revised); stroke-width: 2 }
+  .plan .trace { stroke-width: 3.2 }
+  .plan .trace.revised { stroke-dasharray: 10 4 }
+  .disk.revised { stroke-width: 2.8 }
+  .callout { fill: none; stroke: var(--ink); stroke-width: 1.3 }
+  .callout, .disk.original { transform: translate(160.3px, -134.4px) }
+  .disk.revised { transform: translate(150px, -500px) }
+  .rule { stroke-width: 1.4; stroke-linecap: round; stroke-dasharray: 0 4.5 }
+  .clock { visibility: hidden }
+  @media (prefers-reduced-motion: no-preference) {
+    .disk, .clock { animation: 10000ms linear infinite }
+    .disk.original { animation-name: original }
+    .disk.revised { animation-name: revised }
+    .clock { visibility: visible; animation-name: clock }
+  }
+  @media (max-width: 560px) {
+    text, .minor { font-size: 24px }
+    .title { font-size: 24px; transform: translateY(-8px) }
+    .second { transform: translateY(4px) }
+    .trace { stroke-width: 3.6 }
+    .plan .trace { stroke-width: 5 }
+    .plot circle { r: 5.5px }
+    .rule { stroke-width: 2.4; stroke-dasharray: 0 7 }
+    .hair { stroke-width: 1.4 }
+    .note { font-size: 21px; transform: translateY(6px) }
+    .wide { display: none }
+  }
+  @keyframes clock { 0% { transform: none } 76%, 100% { transform: translate(380.00px) } }
+  @keyframes original {
+    0% { transform: translate(-250px, 0px) }
+    1% { transform: translate(-239px, 0px) }
+    2% { transform: translate(-228px, 0px) }
+    3% { transform: translate(-217px, 0px) }
+    4% { transform: translate(-206px, 0px) }
+    5% { transform: translate(-195px, 0px) }
+    6% { transform: translate(-184px, 0px) }
+    7% { transform: translate(-173px, 0px) }
+    8% { transform: translate(-162px, 0px) }
+    9% { transform: translate(-151px, 0px) }
+    10% { transform: translate(-140px, 0px) }
+    11% { transform: translate(-129px, 0px) }
+    12% { transform: translate(-118px, 0px) }
+    13% { transform: translate(-107px, 0px) }
+    14% { transform: translate(-96px, 0px) }
+    15% { transform: translate(-85px, 0px) }
+    16% { transform: translate(-74px, 0px) }
+    17% { transform: translate(-63px, 0px) }
+    18% { transform: translate(-52px, 0px) }
+    19% { transform: translate(-41px, 0px) }
+    20% { transform: translate(-30px, 0px) }
+    21% { transform: translate(-19px, 0px) }
+    22% { transform: translate(-8px, 0px) }
+    23% { transform: translate(3px, 0px) }
+    24% { transform: translate(14px, -0.1px) }
+    25% { transform: translate(25px, -0.7px) }
+    26% { transform: translate(35.9px, -2.3px) }
+    27% { transform: translate(46.6px, -4.9px) }
+    28% { transform: translate(57px, -8.4px) }
+    29% { transform: translate(67px, -12.8px) }
+    30% { transform: translate(76.6px, -18.2px) }
+    31% { transform: translate(85.7px, -24.4px) }
+    32% { transform: translate(94.2px, -31.4px) }
+    33% { transform: translate(102px, -39.1px) }
+    34% { transform: translate(109.1px, -47.5px) }
+    35% { transform: translate(115.7px, -56.4px) }
+    36% { transform: translate(122.3px, -65.1px) }
+    37% { transform: translate(129.4px, -73.6px) }
+    38% { transform: translate(136.5px, -82px) }
+    39% { transform: translate(142.9px, -90.9px) }
+    40% { transform: translate(148.4px, -100.4px) }
+    41% { transform: translate(153.1px, -110.3px) }
+    42% { transform: translate(156.8px, -120.7px) }
+    43% { transform: translate(159.6px, -131.3px) }
+    43.29%, 100% { transform: translate(160.3px, -134.4px) }
+  }
+  @keyframes revised {
+    0% { transform: translate(-250px, 0px) }
+    1% { transform: translate(-239px, 0px) }
+    2% { transform: translate(-228px, 0px) }
+    3% { transform: translate(-217px, 0px) }
+    4% { transform: translate(-206px, 0px) }
+    5% { transform: translate(-195px, 0px) }
+    6% { transform: translate(-184px, 0px) }
+    7% { transform: translate(-173px, 0px) }
+    8% { transform: translate(-162px, 0px) }
+    9% { transform: translate(-151px, 0px) }
+    10% { transform: translate(-140px, 0px) }
+    11% { transform: translate(-129px, 0px) }
+    12% { transform: translate(-118px, 0px) }
+    13% { transform: translate(-107px, 0px) }
+    14% { transform: translate(-96px, 0px) }
+    15% { transform: translate(-85px, 0px) }
+    16% { transform: translate(-74px, 0px) }
+    17% { transform: translate(-63px, 0px) }
+    18% { transform: translate(-52px, 0px) }
+    19% { transform: translate(-41px, 0px) }
+    20% { transform: translate(-30px, 0px) }
+    21% { transform: translate(-19px, 0px) }
+    22% { transform: translate(-8px, 0px) }
+    23% { transform: translate(3px, -0.1px) }
+    24% { transform: translate(14px, -0.6px) }
+    25% { transform: translate(24.9px, -1.6px) }
+    26% { transform: translate(35.8px, -3.5px) }
+    27% { transform: translate(46.4px, -6.3px) }
+    28% { transform: translate(56.7px, -10.1px) }
+    29% { transform: translate(66.6px, -14.9px) }
+    30% { transform: translate(76.1px, -20.4px) }
+    31% { transform: translate(85.2px, -26.6px) }
+    32% { transform: translate(93.8px, -33.4px) }
+    33% { transform: translate(102.1px, -40.7px) }
+    34% { transform: translate(109.9px, -48.4px) }
+    35% { transform: translate(117.3px, -56.6px) }
+    36% { transform: translate(124px, -65.3px) }
+    37% { transform: translate(130px, -74.5px) }
+    38% { transform: translate(135.2px, -84.2px) }
+    39% { transform: translate(139.5px, -94.3px) }
+    40% { transform: translate(143.1px, -104.7px) }
+    41% { transform: translate(145.8px, -115.4px) }
+    42% { transform: translate(147.9px, -126.2px) }
+    43% { transform: translate(149.2px, -137.1px) }
+    44% { transform: translate(149.9px, -148.1px) }
+    45% { transform: translate(150px, -159.1px) }
+    46% { transform: translate(149.8px, -170.1px) }
+    47% { transform: translate(149.5px, -181.1px) }
+    48% { transform: translate(149.3px, -192.1px) }
+    49% { transform: translate(149.3px, -203.1px) }
+    50% { transform: translate(149.5px, -214.1px) }
+    51% { transform: translate(149.8px, -225.1px) }
+    52% { transform: translate(150.2px, -236.1px) }
+    53% { transform: translate(150.4px, -247.1px) }
+    54% { transform: translate(150.5px, -258.1px) }
+    55% { transform: translate(150.3px, -269.1px) }
+    56% { transform: translate(150.1px, -280.1px) }
+    57% { transform: translate(149.8px, -291.1px) }
+    58% { transform: translate(149.7px, -302.1px) }
+    59% { transform: translate(149.7px, -313.1px) }
+    60% { transform: translate(149.8px, -324.1px) }
+    61% { transform: translate(150px, -335.1px) }
+    62% { transform: translate(150.1px, -346.1px) }
+    63% { transform: translate(150.2px, -357.1px) }
+    64% { transform: translate(150.2px, -368.1px) }
+    65% { transform: translate(150.2px, -379.1px) }
+    66% { transform: translate(150px, -390.1px) }
+    67% { transform: translate(149.9px, -401.1px) }
+    68% { transform: translate(149.8px, -412px) }
+    69% { transform: translate(149.8px, -423px) }
+    70% { transform: translate(149.9px, -434px) }
+    71% { transform: translate(150px, -445px) }
+    72% { transform: translate(150.1px, -456px) }
+    73% { transform: translate(150.1px, -467px) }
+    74% { transform: translate(150.1px, -478px) }
+    75% { transform: translate(150.1px, -489px) }
+    76%, 100% { transform: translate(150px, -500px) }
+  }
+</style>
+<defs>
+  <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+    <path d="M0 0V5" stroke-width=".7"/>
+  </pattern>
+</defs>
+<rect class="paper" width="860" height="410"/>
+
+<text class="title" x="40" y="52">160 ms steering delay</text>
+<text class="second" x="40" y="74">Both drives at 11 m/s</text>
+<g transform="translate(40 128)">
+  <path class="trace original" d="M0-4.5H34"/>
+  <circle class="original" cx="17" cy="-4.5" r="6.3"/>
+  <text x="44">2 m lookahead<tspan class="minor wide" dx="6">original</tspan></text>
+</g>
+<g transform="translate(40 158)">
+  <path class="trace revised" d="M0-4.5H34"/>
+  <circle class="paper" cx="17" cy="-4.5" r="6.3"/>
+  <circle class="revised" cx="17" cy="-4.5" r="5.3"/>
+  <text x="44">4 m lookahead<tspan class="minor wide" dx="6">revised</tspan></text>
+</g>
+
+<g class="plan" transform="translate(215 372) scale(.7)">
+  <path d="M-320 0H0A150 150 0 0 0 150-150V-540" stroke-width="40"/>
+  <path d="M-320 0H0A150 150 0 0 0 150-150V-540" stroke-width="37" class="road"/>
+  <path d="M32.4-29.3A125 125 0 0 0 120.7-117.6" stroke-width="7"/>
+  <path d="M32.4-29.3A125 125 0 0 0 120.7-117.6" stroke-width="5" stroke-dasharray="8" class="light"/>
+  <path d="M-250-20V20" stroke-width="3"/>
+  <path d="M130-502.5H170M135-497.5H170" stroke-width="5" stroke-dasharray="5"/>
+  <path class="hair wide" d="M-8-150H8M0-158V-142M0-150L106.1-43.9" style="stroke-width:1.1"/>
+  <path class="trace original" d="M-250 0 -239 0 -228 0 -217 0 -206 0 -195 0 -184 0 -173 0 -162 0 -151 0 -140 0 -129 0 -118 0 -107 0 -96 0 -85 0 -74 0 -63 0 -52 0 -41 0 -30 0 -19 0 -8 0 3 0 14 -0.1 25 -0.7 35.9 -2.3 46.6 -4.9 57 -8.4 67 -12.8 76.6 -18.2 85.7 -24.4 94.2 -31.4 102 -39.1 109.1 -47.5 115.7 -56.4 122.3 -65.1 129.4 -73.6 136.5 -82 142.9 -90.9 148.4 -100.4 153.1 -110.3 156.8 -120.7 159.6 -131.3 160.3 -134.4"/>
+  <path class="trace revised" d="M-250 0 -239 0 -228 0 -217 0 -206 0 -195 0 -184 0 -173 0 -162 0 -151 0 -140 0 -129 0 -118 0 -107 0 -96 0 -85 0 -74 0 -63 0 -52 0 -41 0 -30 0 -19 0 -8 0 3 -0.1 14 -0.6 24.9 -1.6 35.8 -3.5 46.4 -6.3 56.7 -10.1 66.6 -14.9 76.1 -20.4 85.2 -26.6 93.8 -33.4 102.1 -40.7 109.9 -48.4 117.3 -56.6 124 -65.3 130 -74.5 135.2 -84.2 139.5 -94.3 143.1 -104.7 145.8 -115.4 147.9 -126.2 149.2 -137.1 149.9 -148.1 150 -159.1 149.8 -170.1 149.5 -181.1 149.3 -192.1 149.3 -203.1 149.5 -214.1 149.8 -225.1 150.2 -236.1 150.4 -247.1 150.5 -258.1 150.3 -269.1 150.1 -280.1 149.8 -291.1 149.7 -302.1 149.7 -313.1 149.8 -324.1 150 -335.1 150.1 -346.1 150.2 -357.1 150.2 -368.1 150.2 -379.1 150 -390.1 149.9 -401.1 149.8 -412 149.8 -423 149.9 -434 150 -445 150.1 -456 150.1 -467 150.1 -478 150.1 -489 150 -500"/>
+  <circle class="callout wide" r="21"/>
+  <circle class="disk original" r="9"/>
+  <circle class="disk revised" r="7.6"/>
+</g>
+<g class="wide">
+  <text class="minor" x="40" y="350">Start</text>
+  <text class="minor" x="222" y="262">15 m radius</text>
+  <path d="M336 22H346M342 278H350" stroke-width=".9"/>
+  <text class="minor" x="350" y="26">Finish</text>
+  <text class="minor" x="354" y="282">Exit</text>
+</g>
+
+<text class="title" x="420" y="52">Clearance to the road edge</text>
+<g class="plot" transform="translate(420 352)">
+  <path class="hair" d="M0-110H400M0-220H400"/>
+  <rect width="400" height="8" fill="url(#hatch)"/>
+  <path class="trace original" d="M0.00 -242.00 113.65 -242.00 114.25 -241.87 115.15 -241.21 116.10 -239.93 117.10 -237.99 118.10 -235.50 118.90 -233.18 119.80 -230.26 123.70 -216.28 124.90 -212.26 126.05 -208.65 127.45 -204.58 128.80 -200.98 130.15 -197.71 131.50 -194.77 132.95 -191.98 134.35 -189.64 135.75 -187.66 137.15 -186.04 138.60 -184.73 140.00 -183.83 141.40 -183.29 142.80 -183.11 144.35 -183.33 145.95 -184.01 147.55 -185.16 149.15 -186.78 150.70 -188.79 152.30 -191.32 153.90 -194.32 155.50 -197.78 157.05 -201.57 158.65 -205.94 160.25 -210.76 161.85 -216.04 163.45 -221.77 165.05 -227.95 166.65 -234.58 168.30 -241.87 168.35 -241.90 170.40 -232.64 171.70 -227.08 172.75 -222.98 173.75 -219.56 174.75 -216.75 175.65 -214.86 176.55 -213.67 177.40 -213.29 178.25 -213.71 179.10 -214.97 179.55 -216.00 179.95 -217.12 180.40 -218.63 180.80 -220.19 181.60 -223.91 182.00 -226.08 182.45 -228.74 183.20 -233.72 183.70 -237.39 184.25 -241.73 184.30 -241.86 185.10 -235.01 186.00 -226.70 186.95 -217.43 189.25 -194.34 190.55 -181.62 192.30 -165.00 194.00 -149.44 195.80 -133.59 197.60 -118.38 199.40 -103.83 201.20 -89.95 203.15 -75.66 205.05 -62.51 206.95 -50.12 208.85 -38.50 210.75 -27.65 212.65 -17.59 214.55 -8.31 216.45 0.18"/>
+  <path class="trace revised" d="M0.00 -242.00 106.70 -241.99 109.10 -241.85 110.90 -241.52 112.45 -240.95 114.20 -239.94 115.15 -239.74 115.95 -239.88 116.80 -240.30 117.70 -241.02 118.60 -241.99 119.70 -240.55 121.05 -238.44 126.80 -228.27 128.05 -226.37 129.25 -224.78 131.00 -222.92 132.75 -221.60 134.50 -220.81 136.20 -220.55 137.95 -220.82 139.75 -221.65 141.50 -223.00 143.30 -224.93 144.95 -227.14 146.80 -229.99 153.80 -241.99 155.30 -239.67 156.70 -237.73 158.05 -236.11 159.35 -234.82 160.65 -233.81 161.90 -233.11 163.15 -232.70 164.40 -232.56 165.65 -232.69 166.90 -233.07 168.20 -233.72 169.55 -234.64 172.40 -237.18 176.85 -241.99 180.35 -238.46 183.15 -236.28 185.85 -234.97 188.50 -234.54 191.10 -234.95 193.90 -236.18 196.85 -238.15 201.65 -242.00 205.00 -239.52 207.75 -237.96 210.40 -237.01 213.00 -236.69 215.45 -237.00 217.65 -237.91 219.35 -239.15 221.40 -241.32 222.25 -242.00 223.05 -241.63 223.85 -241.51 225.60 -241.99 227.10 -240.86 228.80 -239.02 230.40 -236.90 234.80 -230.62 237.30 -227.65 238.65 -226.42 239.95 -225.57 241.20 -225.06 242.45 -224.89 243.90 -225.11 245.35 -225.77 246.85 -226.90 248.40 -228.50 249.90 -230.40 251.50 -232.72 257.20 -241.96 258.85 -239.42 260.35 -237.33 261.75 -235.62 263.10 -234.24 264.45 -233.16 265.75 -232.41 267.05 -231.96 268.35 -231.80 269.60 -231.93 270.90 -232.34 272.25 -233.04 273.65 -234.02 276.60 -236.77 281.25 -242.00 284.65 -238.42 287.50 -236.12 288.85 -235.33 290.20 -234.76 291.50 -234.43 292.85 -234.31 295.45 -234.73 298.25 -236.00 301.15 -237.99 306.00 -241.99 309.35 -239.40 312.20 -237.72 314.85 -236.74 317.50 -236.41 320.10 -236.71 322.90 -237.63 325.85 -239.12 330.60 -241.99 334.05 -240.07 336.85 -238.87 339.50 -238.16 342.15 -237.92 344.75 -238.13 347.55 -238.81 350.50 -239.89 355.25 -241.99 358.70 -240.59 361.50 -239.71 364.15 -239.19 366.80 -239.02 369.35 -239.17 372.10 -239.65 380.00 -241.97"/>
+  <!-- A veil over what is still ahead, with a pointer on the time axis. -->
+  <g class="clock">
+    <rect class="paper" y="-250" width="440" height="249" opacity=".5"/>
+    <path class="hair" d="M0-250V0"/>
+    <path d="M0 1L4.5 9H-4.5Z" style="fill:var(--ink);stroke:none"/>
+  </g>
+  <path class="rule" d="M216.45 0V-237.33"/>
+  <path d="M0 0H400" stroke-width="1.5"/>
+  <circle class="original" cx="216.45" cy="0.18" r="4"/>
+  <circle class="paper" cx="380.00" cy="-241.97" r="4"/>
+  <circle class="revised" cx="380.00" cy="-241.97" r="4"/>
+  <circle class="paper" cx="216.45" cy="-237.33" r="4"/>
+  <circle class="revised" cx="216.45" cy="-237.33" r="4"/>
+  <text class="strong revised" x="228" y="-160">1.08 m clear</text>
+  <text class="minor note" x="228" y="-144">as the original exits</text>
+  <text x="228" y="-10"><tspan class="strong original">Exit</tspan> 4.329 s</text>
+  <text class="end" x="400" y="-258"><tspan class="strong revised">Finish</tspan> 7.600 s</text>
+  <text class="minor wide" x="4" y="-10">Road edge</text>
+  <text class="minor end" x="-8" y="-216">1.0 m</text>
+  <text class="minor end" x="-8" y="-106">0.5</text>
+  <text class="minor end" x="-8" y="4">0</text>
+  <text class="minor middle" x="100" y="26">2</text>
+  <text class="minor middle" x="200" y="26">4</text>
+  <text class="minor middle" x="300" y="26">6</text>
+  <text class="minor middle" x="400" y="26">8 s</text>
+</g>
+</svg>

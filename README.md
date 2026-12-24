@@ -1,47 +1,71 @@
-# unitlap
+# UnitLap
 
-UnitLap tests autonomous racing controllers in simulation.
+UnitLap tests autonomous racing controllers in simulation. Here a controller
+finishes a corner with 150 ms of steering delay. Another 10 ms of delay sends it
+off the road.
 
-This first version reproduces one failure. A simulated controller finishes a
-corner when its steering is delayed by 150 ms and leaves the road at 160 ms. At
-the same speed and the same 160 ms delay, a controller that looks farther ahead
-finishes. You can also drive the corner with your own controller in Rust.
+![Animated plan of a left turn beside a plot of clearance to the road edge over time, for two simulated drives at 11 m/s with 160 ms of steering delay. With a 2 m lookahead the clearance dips, recovers and then falls to zero, and the vehicle leaves the road at 4.329 s. At that moment the vehicle with a 4 m lookahead is 1.08 m clear of the edge. It finishes at 7.600 s.](docs/corner-replay.svg)
 
-## Run it
+| Controller | Lookahead | Steering delay | Result |
+| --- | ---: | ---: | --- |
+| Original | 2 m | 150 ms | finishes at 7.735 s |
+| Original | 2 m | 160 ms | leaves the road at 4.329 s |
+| Revised | 4 m | 160 ms | finishes at 7.600 s |
 
-You need a current stable Rust toolchain. There are no other dependencies.
+All three drive at 11 m/s. The replay shows the two drives with 160 ms of delay,
+in real time and drawn from the simulation's own samples. The plot shows the
+distance from the vehicle to the road edge at each moment. Delays were tested in
+10 ms steps, so these results do not give the exact delay at which the original
+starts to fail. The simulation is [simplified](#reading-the-results) and says
+nothing about real vehicles.
+
+## Quickstart
+
+You need Git and a current stable Rust toolchain. There are no other
+dependencies.
 
 ```sh
-cargo run --locked            # summary for each controller
-cargo run --locked -- --csv   # all 63 runs as CSV
-cargo run --locked -- --help
+git clone https://github.com/sronix/unitlap.git
+cd unitlap
+cargo run --locked                    # compare the controllers
+cargo run --locked --example replay   # the last second before the exit
 ```
 
-The summary is computed from the runs each time. It includes:
+Then try a correction. This controller aims 2 m ahead like the original and damps
+its steering. It finishes with 160 ms of delay. Copy and run it from a Unix shell.
 
-```text
-short (original): 11 m/s, 2 m lookahead
-  finishes: 16/21
-  first sampled failure: 160 ms, exit at 4.329 s
-  preceding sample: 150 ms, finish at 7.735 s, minimum clearance 0.111 m
-  revised at the same delay: 160 ms, finish at 7.600 s, minimum clearance 1.003 m
+```sh
+cp -n examples/damped.rs examples/mine.rs
+cargo run --locked --example mine
 ```
 
-A run that leaves the road is a valid result, so it does not change the exit
-status. The status is 2 for invalid arguments and 1 when the program detects that
-its output could not be written. There are two exceptions:
+`cp -n` leaves an existing `mine.rs` alone, so you can repeat these commands
+without losing your edits.
 
-- If the reader closes the pipe early, as in `unitlap --csv | head`, the program
-  stops quietly with status 0.
-- If standard output is already closed when the program starts (`>&-` in a Unix
-  shell), the Rust runtime replaces it with `/dev/null`. The output is discarded
-  and the status is 0.
+In `examples/mine.rs`, change the damping from `10.0` to `0.0` and run it again.
+It now leaves the road with 160 ms of delay. With a damping of `5.0` it finishes
+with 160 ms of delay and leaves the road with 200 ms.
+
+## What to look for
+
+Both controllers steer from where the vehicle is now, but each request takes
+effect 160 ms later, when the vehicle is almost 1.8 m farther on. The original
+aims only 2 m ahead. It runs slightly wide at the start of the turn, steers back
+across the centerline, and its next request to turn left arrives too late. The
+revised controller aims 4 m ahead, starts turning earlier and stays within 10 cm
+of the centerline.
+
+On the plan the two lines are hard to tell apart until the end of the turn. The
+plot shows the difference earlier. The original's clearance first drops to 0.83 m
+and recovers, then falls to zero in about 0.6 s. When it reaches the edge, the
+revised controller is still 1.08 m clear. A drive ends as soon as the disk crosses
+the road edge, so the original stops right there.
 
 ## Write a controller
 
-A controller is any type that implements `Controller`. This one aims 2 m ahead,
-like the controller that fails at 160 ms, but it remembers its previous error and
-reacts to the change:
+A controller is any type that implements `Controller`. This is
+`examples/damped.rs` from the quickstart. It remembers its previous error and
+reacts to the change.
 
 ```rust
 use unitlap::{Command, Controller, Observation, RunError, simulate};
@@ -79,14 +103,8 @@ fn main() -> Result<(), RunError> {
 }
 ```
 
-It finishes at all four delays. Run it from this repository:
-
-```sh
-cargo run --locked --example damped
-```
-
-To write your own, add a file next to `examples/damped.rs`, or depend on a local
-copy of this repository from another package:
+It finishes at all four delays. You can also write a controller in another package
+that depends on a local copy of this repository.
 
 ```toml
 [dependencies]
@@ -147,8 +165,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   requested, before the limit, and the curvature applied from that moment to the
   next entry, after the limit and the delay.
 
-`cargo run --locked --example replay` records the drive that fails at 160 ms,
-replays it from memory and prints its last second:
+`cargo run --locked --example replay` records the original controller's drive with
+160 ms of steering delay, replays it from memory and prints its last second:
 
 ```text
 time (ms)  clearance (m)  requested (1/m)  applied (1/m)
@@ -206,7 +224,21 @@ steps.
   crossed the road edge, `finish` means its center reached the end of the second
   straight, and `timeout` means neither happened within 15 s.
 
-## CSV columns
+## Reading the results
+
+The first failure is the lowest sampled delay that did not finish. It does not
+give the exact delay at which the controller starts to fail, and a higher delay
+could in principle finish again.
+
+The controller settings were picked by hand, and `revised` was compared on the
+same corner that exposed the failure. The model has no tire slip, braking,
+sensor error or traffic. The results say nothing about other courses or the
+safety of a real vehicle.
+
+## Command output
+
+`cargo run --locked -- --csv` prints all 63 runs as CSV, and `--help` lists the
+options.
 
 | Column | Meaning |
 | --- | --- |
@@ -218,16 +250,22 @@ steps.
 | `seconds` | Simulated time of the outcome in s |
 | `min_margin` | Smallest sampled distance from the disk to the road edge in m, negative after an exit |
 
-## Reading the results
+A run that leaves the road is a valid result, so it does not change the exit
+status. The status is 2 for invalid arguments and 1 when the program detects that
+its output could not be written. There are two exceptions:
 
-The first failure is the lowest sampled delay that did not finish. It does not
-give the exact delay at which the controller starts to fail, and a higher delay
-could in principle finish again.
+- If the reader closes the pipe early, as in `unitlap --csv | head`, the program
+  stops quietly with status 0.
+- If standard output is already closed when the program starts (`>&-` in a Unix
+  shell), the Rust runtime replaces it with `/dev/null`. The output is discarded
+  and the status is 0.
 
-The controller settings were picked by hand, and `revised` was compared on the
-same corner that exposed the failure. The model has no tire slip, braking,
-sensor error or traffic. The results say nothing about other courses or the
-safety of a real vehicle.
+## Possible next experiments
+
+More tracks could show whether the longer lookahead also helps elsewhere. One
+command might run a custom controller at all 21 delays. An automated comparison
+with earlier results could flag a controller change that turns a finish into an
+exit. None of this is scheduled.
 
 ## Checks
 
@@ -245,3 +283,15 @@ The tests fix all 63 outcomes and the times around the first failure. They also
 repeat the sweep with position checks every 0.5 ms, which must keep every outcome
 and move no time by 1 ms or more. All 63 runs are also recorded and replayed.
 `tests/library.rs` and `tests/recording.rs` use only the public interface.
+
+`docs/corner-replay.svg` is printed by `examples/render_replay.rs`. Changes to that
+example, the pure pursuit controller or the simulator can make the image out of
+date. Regenerate it from the repository root.
+
+```sh
+cargo run --locked --example render_replay > docs/corner-replay.svg
+```
+
+## License
+
+UnitLap is licensed under the [Apache License 2.0](LICENSE).
