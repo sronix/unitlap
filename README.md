@@ -4,7 +4,7 @@ UnitLap tests autonomous racing controllers in simulation. Here a controller
 finishes a corner with 150 ms of steering delay. Another 10 ms of delay sends it
 off the road.
 
-![Animated plan of a left turn beside a plot of clearance to the road edge over time, for two simulated drives at 11 m/s with 160 ms of steering delay. With a 2 m lookahead the clearance dips, recovers and then falls to zero, and the vehicle leaves the road at 4.329 s. With a 4 m lookahead it stays above 1 m until the finish at 7.600 s.](docs/corner-replay.svg)
+![Animated plan of a left turn beside a plot of clearance to the road edge over time, for two simulated drives at 11 m/s with 160 ms of steering delay. With a 2 m lookahead the clearance dips, recovers and then falls to zero, and the vehicle leaves the road at 4.329 s. At that moment the vehicle with a 4 m lookahead is 1.08 m clear of the edge. It finishes at 7.600 s.](docs/corner-replay.svg)
 
 | Controller | Lookahead | Steering delay | Result |
 | --- | ---: | ---: | --- |
@@ -57,8 +57,9 @@ of the centerline.
 
 On the plan the two lines are hard to tell apart until the end of the turn. The
 plot shows the difference earlier. The original's clearance first drops to 0.83 m
-and recovers, then falls to zero in about 0.6 s. A drive ends as soon as the disk
-crosses the road edge, so the original stops right there.
+and recovers, then falls to zero in about 0.6 s. When it reaches the edge, the
+revised controller is still 1.08 m clear. A drive ends as soon as the disk crosses
+the road edge, so the original stops right there.
 
 ## Write a controller
 
