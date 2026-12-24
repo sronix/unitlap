@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 
-const names = ["FINDINGS", "isListed", "eventsOf", "openingEvent", "describe", "valueOf", "notesOn", "placeAfter"];
+const names = ["FINDINGS", "isListed", "eventsOf", "openingEvent", "describe", "valueOf", "notesOn", "scaleOf", "describeScale", "placeAfter"];
 const [model, script] = ["model.js", "report.js"].map((name) =>
   readFileSync(new URL(name, import.meta.url), "utf8"));
 const report = vm.runInThisContext(`(() => {${model}\n${script}\nreturn { ${names.join(", ")} }; })()`);
@@ -93,6 +93,26 @@ test("the notes tell what is in two lists and what is in none", () => {
     "1 case: only the candidate finished.",
   ]);
   assert.deepEqual(notes([lost, [finish, exit]]), []);
+});
+
+test("the scale does not call its largest differences better or worse", () => {
+  const say = (cases) => report.describeScale(report.scaleOf(cases));
+  const cases = [both, slower, lost, none];
+  assert.deepEqual(report.scaleOf(cases), { time: 52, clearance: 265 });
+  // The same runs the other way around, where the largest differences are gains.
+  const swapped = cases.map((item) => ("time" in item ? { ...item, time: -item.time, clearance: -item.clearance } : item));
+  assert.equal(say(swapped), say(cases));
+  assert.equal(say(cases), "Longest bar: 52 ms or 0.265 m, worse or better. No bar is under 6 px.");
+  assert.match(say([{ ...tie, clearance: 0.4 }]), /^Longest bar: 0.400 mm, /);
+  assert.equal(say([tie, lost]), "");
+});
+
+test("the shortest bar is as long as the legend and the README say, with room inside", () => {
+  const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
+  const [, least] = read("report.css").match(/--least: (\d+)px/);
+  assert.ok(least - 2 >= 4, "a border of 1 px on both sides");
+  assert.ok(report.describeScale({ time: 1, clearance: 0 }).includes(`No bar is under ${least} px`));
+  assert.ok(read("../../README.md").includes(`at least ${least} px long`));
 });
 
 test("the arrow keys follow the layout and stop at its edges", () => {

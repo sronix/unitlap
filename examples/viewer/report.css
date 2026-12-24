@@ -36,9 +36,11 @@ main[hidden], #overview[hidden], #events[hidden] { display: none }
 .case:hover { background: var(--road) }
 .case[aria-current] { box-shadow: inset 0 0 0 2px var(--ink), inset 0 0 0 4px var(--paper) }
 .case:focus-visible { outline-offset: 0; z-index: 1 }
-.bar { position: absolute; top: 25%; bottom: 25%; width: calc(var(--size) * 46%); min-width: 2px; border: 1px solid var(--ink) }
+/* Every bar is long enough to tell a filled one from an open one. A hatched one is solid
+   where it begins, so that a short one is not taken for open. */
+.bar { --least: 6px; --foot: 4px 100%; position: absolute; top: 25%; bottom: 25%; width: calc(var(--size) * 46%); min-width: var(--least); border: 1px solid var(--ink) }
 .bar.slower { right: 50%; background: var(--ink) }
-.bar.closer { left: 50%; background: repeating-linear-gradient(45deg, var(--ink) 0 1.2px, var(--paper) 1.2px 4px) }
+.bar.closer { left: 50%; background: linear-gradient(var(--ink), var(--ink)) 0 0 / var(--foot) no-repeat, repeating-linear-gradient(45deg, var(--ink) 0 1.2px, var(--paper) 1.2px 4px) }
 .bar.better { border-color: var(--minor); background: var(--paper) }
 .value { position: absolute; top: 50%; transform: translateY(-50%); font-size: 12px; line-height: 14px; white-space: nowrap }
 [data-category=slower] .value { left: calc(50% + 3px) }
@@ -93,7 +95,8 @@ main[hidden], #overview[hidden], #events[hidden] { display: none }
   #matrix [role=rowheader] { align-self: center; padding: 0 8px 0 0; text-align: left; font-size: 14px }
   .case { border-top: 1px solid var(--ink) }
   .case::before { inset: 50% 0 auto; border-left: 0; border-top: 1px solid var(--line) }
-  .case .bar { inset: auto 24%; width: auto; min-width: 0; height: calc(var(--size) * 46%); min-height: 2px }
+  .bar { --foot: 100% 4px }
+  .case .bar { inset: auto 24%; width: auto; min-width: 0; height: calc(var(--size) * 46%); min-height: var(--least) }
   .case .bar.slower { bottom: 50% }
   .case .bar.closer { top: 50% }
   .value { left: 0; right: 0; text-align: center }

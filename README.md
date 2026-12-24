@@ -769,8 +769,10 @@ but they are not a pass either.
 - **Rounding:** lists and differences come from the unrounded results. A clearance difference is
   then rounded to 1 mm, so it can be 1 mm off from the difference of the two rounded minima beside
   it. Under 1 mm it keeps its digits, and in the overview it reads `<1` with its sign, never 0.
-- **Bars** show both differences on a linear scale up to the largest one in the report. Filled bars
-  are findings, and outlined ones mean that the candidate was better.
+- **Bars** show both differences on linear scales. The longest one of each kind is the largest
+  difference in the report, whether the candidate was worse or better. Filled bars are findings, and
+  open ones mean that the candidate was better. A bar is at least 6 px long, so the shortest ones
+  show only the direction. The numbers tell how large a difference is.
 
 To try other values, change `BASELINE`, `CANDIDATE` or `SPEED` in `examples/compare_drives.rs`. The
 report and its names follow. For your own controllers, change `experiment` in

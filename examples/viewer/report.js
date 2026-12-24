@@ -84,6 +84,19 @@ function notesOn(cases, pairs) {
   ];
 }
 
+// What the longest bars stand for: the largest differences, whichever run was better.
+function scaleOf(cases) {
+  const largest = (measure) => Math.max(0, ...cases.map((item) => Math.abs(item[measure] ?? 0)));
+  return { time: largest("time"), clearance: largest("clearance") };
+}
+
+function describeScale({ time, clearance }) {
+  const ends = [
+    ...(time ? [`${time} ms`] : []), ...(clearance ? [reading(clearance).join(" ")] : []),
+  ];
+  return ends.length ? `Longest bar: ${ends.join(" or ")}, worse or better. No bar is under 6 px.` : "";
+}
+
 // The place that a key leads to from a track and a delay, if it is one that moves. On a
 // narrow screen the tracks are beside each other and the delays go down.
 function placeAfter([track, delay], key, [tracks, delays], isUpright) {
@@ -123,11 +136,8 @@ function createReport({ data, marks, find, findAll, stamp, setText, select, seek
   setText(find("#notes", overview), notesOn(cases.flat(), data.tracks.flatMap(({ pairs }) => pairs)).join(" "));
 
   const measures = { slower: "time", closer: "clearance" };
-  const largest = Object.fromEntries(Object.values(measures).map((measure) =>
-    [measure, Math.max(0, ...cases.flat().map((item) => Math.abs(item[measure] ?? 0)))]));
-  const most = findAll(".most", overview);
-  if (largest.time) setText(most[0], `(longest bar ${largest.time} ms)`);
-  if (largest.clearance) setText(most[1], `(longest bar ${reading(largest.clearance).join(" ")})`);
+  const largest = scaleOf(cases.flat());
+  setText(find("#scale", overview), describeScale(largest));
   drawMark(find(".sample.lost svg", overview), "exit");
   findAll(".sample.ends svg", overview).forEach((svg) => drawMark(svg, "exit"));
 
