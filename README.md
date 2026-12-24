@@ -31,6 +31,7 @@ cargo run --locked                    # compare the controllers
 cargo run --locked --example replay   # the last second before the exit
 cargo run --locked --example tracks   # the same comparison on every track
 cargo run --locked --example lap      # one timed lap of a closed circuit
+cargo run --locked --example pace     # laps that also accelerate and brake
 ```
 
 To step through the drives yourself, write the [comparison page](#compare-two-drives-in-a-browser)
@@ -207,7 +208,7 @@ sampled delays. It says nothing about other courses or the delays in between.
 There are four built-in tracks. The first three are open courses with a 25 m
 straight before the turns and a 35 m straight after them. The oval is a closed
 circuit, described [below](#drive-a-timed-lap). The road is 4 m wide, and the
-vehicle, the speed of 11 m/s and the other rules are the same on all four.
+vehicle, the starting speed of 11 m/s and the other rules are the same on all four.
 
 | Track | Turns (centerline radius) |
 | --- | --- |
@@ -328,10 +329,70 @@ Replayed exactly from 9798 bytes
   keeps the times of the checkpoints it reached. A gate does not count if the same
   check finds the vehicle off the road.
 
-A drive is one lap by one vehicle from a flying start: it is at full speed from the
-first moment, and the speed never changes. The lap times therefore differ only by the
-path taken, which makes them a poor measure of a controller. Whether it stays on the
-road, and with how much clearance, says more.
+A drive is one lap by one vehicle from a flying start. With `simulate`, `compare` and
+`record` it is at 11 m/s from the first moment and the speed never changes. Those lap
+times therefore differ only by the path taken, which makes them a poor measure of a
+controller. Whether it stays on the road, and with how much clearance, says more. To
+let a controller earn its time, let it [choose the speed](#choose-the-speed-too).
+
+## Choose the speed too
+
+`Track::drive` asks for an acceleration along with the steering. It takes a closure in
+place of a `Controller`, starts at 11 m/s like the other methods and returns the same
+`Run`:
+
+```rust
+use unitlap::{Controller, DriveCommand, PurePursuit, Track};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut steering = PurePursuit::new(4.0)?;
+    let run = Track::LeftCorner.drive(
+        |observation| {
+            // Slow down to 9 m/s for the turn and speed up after it.
+            let speed = if observation.pose.y < 15.0 { 9.0 } else { 15.0 };
+            let acceleration = 5.0 * (speed - observation.speed);
+            let curvature = steering.step(observation).curvature;
+            DriveCommand::new(curvature, acceleration)
+        },
+        100,
+    )?;
+    println!("{} at {:.3} s", run.outcome, run.seconds);
+    Ok(())
+}
+```
+
+`cargo run --locked --example pace` drives the oval with three strategies. All have the
+4 m lookahead and 100 ms of steering delay, and only the acceleration differs. The
+second accelerates on the straights and brakes in time to be back at about 11 m/s for
+each turn. The third always accelerates:
+
+```text
+hold 11 m/s: finish at 12.204 s, minimum clearance 1.063 m
+  11.0 to 11.0 m/s, 11.0 m/s into the first turn
+brake for turns: finish at 11.733 s, minimum clearance 1.063 m
+  11.0 to 14.9 m/s, 11.1 m/s into the first turn
+never brake: exit at 1.473 s, minimum clearance -0.001 m
+  11.0 to 16.9 m/s, 14.2 m/s into the first turn
+```
+
+Braking for the turns saves 0.47 s here. Without it the vehicle enters the first turn at
+14.2 m/s, where the tightest path the limits allow has a radius of about 20 m. The turn
+has 15 m, so the vehicle leaves the road.
+
+- **Requests:** the closure is called every 10 ms, also at a standstill, and
+  `observation.speed` is the current speed. The acceleration is in m/s², negative to
+  brake, and applies at once. The curvature waits for the steering delay.
+- **Limits:** the speed stays between 0 and 20 m/s. The vehicle accelerates with at most
+  4 m/s² and brakes with at most 8 m/s². The curvature is at most 0.25 1/m and at most
+  10 m/s² of lateral acceleration, at the speed when the steering takes effect. Larger
+  requests are reduced to these limits.
+- **Errors:** a delay that `simulate` rejects, and a curvature or an acceleration that is
+  not a finite number.
+- **Model:** braking and steering do not affect each other, because there is no tire
+  model. The numbers belong to this simulation and not to a real car.
+
+`simulate`, `compare`, `record`, saved logs and the comparison page work at constant
+speed only. A drive with changing speed has no recording and cannot be saved or replayed.
 
 ## Record and replay a drive
 
@@ -492,8 +553,8 @@ give the exact delay at which the controller starts to fail, and a higher delay
 could in principle finish again.
 
 The controller settings were picked by hand, and `revised` was compared on the
-same corner that exposed the failure. The model has no tire slip, braking,
-sensor error or traffic. The results say nothing about courses other than the
+same corner that exposed the failure. The experiment has no braking, and the
+model has no tire slip, sensor error or traffic. The results say nothing about courses other than the
 four built-in tracks or about the safety of a real vehicle.
 
 ## Command output
@@ -536,7 +597,8 @@ RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
 The tests fix all 63 outcomes and the times around the first failure. They also
 repeat the sweep with position checks every 0.5 ms, which must keep every outcome
 and move no time by 1 ms or more. All 63 runs are also recorded and replayed. The
-2 m and 4 m lookaheads go through the same checks on every track.
+2 m and 4 m lookaheads go through the same checks on every track. Drives with changing
+speed are checked against the equations of motion and also with checks every 0.5 ms.
 The files in `tests/` other than `cli.rs` use only the public interface.
 
 The tests of `examples/viewer` compare every number in the page with the recordings. The

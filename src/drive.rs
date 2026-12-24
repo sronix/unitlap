@@ -261,3 +261,84 @@ impl Ramp {
 fn limited(speed: f64) -> f64 {
     speed.clamp(0.0, MAX_SPEED)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::controller::{Controller, PurePursuit};
+    use crate::sim::{MAX_DELAY_MS, Observer, Outcome};
+    use crate::track::Pose;
+
+    /// The strategies of `examples/pace.rs`, which uses this crate by its name.
+    #[expect(dead_code, reason = "only the strategies are used here")]
+    mod pace {
+        extern crate self as unitlap;
+        include!("../examples/pace.rs");
+
+        pub fn strategies() -> [(&'static str, Pace); 3] {
+            STRATEGIES
+        }
+    }
+
+    /// Keeps the indices of the samples at which checkpoints were passed.
+    #[derive(Default)]
+    struct Checkpoints(Vec<usize>);
+
+    impl Observer for Checkpoints {
+        fn sample(&mut self, _: usize, _: Pose, _: f64) {}
+        fn control(&mut self, _: usize, _: f64, _: f64) {}
+        fn checkpoint(&mut self, index: usize) {
+            self.0.push(index);
+        }
+    }
+
+    #[test]
+    fn halving_the_sampling_interval_changes_no_paced_outcome() {
+        let mut outcomes = Vec::new();
+        let towards_12: fn(&Observation) -> f64 = |observation| 4.0 * (12.0 - observation.speed);
+        let stop = [("stop", towards_12)];
+        for (name, pace) in pace::strategies().into_iter().chain(stop) {
+            for &track in Track::ALL {
+                for delay in 0..=MAX_DELAY_MS / sim::CONTROL_PERIOD_MS {
+                    let [(coarse, checkpoints), (fine, fine_checkpoints)] = [1, 2].map(|factor| {
+                        let mut steering = PurePursuit::new(4.0).expect("valid lookahead");
+                        let mut checkpoints = Checkpoints::default();
+                        let run = sim::run(
+                            |observation, seconds| {
+                                let curvature = steering.step(observation).curvature;
+                                // Comes to a stop between two checks and waits.
+                                let stops = name == "stop" && (1.0..2.7).contains(&seconds);
+                                let acceleration = if stops { -7.3 } else { pace(observation) };
+                                finite(DriveCommand::new(curvature, acceleration), seconds)
+                            },
+                            track,
+                            REFERENCE_SPEED,
+                            delay,
+                            factor * SAMPLES_PER_CONTROL,
+                            &mut checkpoints,
+                        )
+                        .expect("valid commands");
+                        (run, checkpoints.0)
+                    });
+                    outcomes.push(coarse.outcome);
+                    let case = format!("{name} on {track} at {} ms", coarse.delay_ms);
+                    assert_eq!(coarse.outcome, fine.outcome, "{case}");
+                    // A finer check sees the same at the same time or half a
+                    // millisecond earlier.
+                    let earlier = coarse.seconds - fine.seconds;
+                    assert!((-1e-9..0.0005 + 1e-9).contains(&earlier), "{case}");
+                    assert_eq!(checkpoints.len(), fine_checkpoints.len(), "{case}");
+                    for (coarse, fine) in checkpoints.iter().zip(&fine_checkpoints) {
+                        assert!((2 * coarse - 1..=2 * coarse).contains(fine), "{case}");
+                    }
+                    if track == Track::Oval && coarse.outcome == Outcome::Finish {
+                        assert_eq!(checkpoints.len(), 3, "{case}");
+                    }
+                }
+            }
+        }
+        for outcome in [Outcome::Finish, Outcome::Exit] {
+            assert!(outcomes.contains(&outcome), "no {outcome}");
+        }
+    }
+}
