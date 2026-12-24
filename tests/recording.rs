@@ -108,6 +108,7 @@ fn bits(recording: &Recording) -> Vec<u64> {
         bits.push(control.time_ms as u64);
         bits.extend([control.requested, control.applied].map(f64::to_bits));
     }
+    bits.extend(recording.checkpoint_times_ms().iter().map(|&ms| ms as u64));
     bits
 }
 
@@ -376,7 +377,7 @@ fn unsupported_settings_and_counts_in_a_log_are_rejected() {
         rejection(&with(&saved, 0, b"U")),
         ReplayError::NotALog
     ));
-    for rejected in [0, 4, 256, 512, 768, u16::MAX] {
+    for rejected in [0, 5, 256, 512, 768, 1024, u16::MAX] {
         assert!(matches!(
             rejection(&with(&saved, VERSION, &rejected.to_le_bytes())),
             ReplayError::UnsupportedVersion { version } if version == rejected
@@ -443,8 +444,8 @@ fn replay_errors_say_what_is_wrong() {
     for (log, message) in [
         (Vec::new(), "not a unitlap log"),
         (
-            with(&saved, VERSION, &[4]),
-            "unsupported log version 4: expected 1, 2 or 3",
+            with(&saved, VERSION, &[5]),
+            "unsupported log version 5: expected 1, 2, 3 or 4",
         ),
         (saved[..100].to_vec(), "the log is incomplete"),
         (

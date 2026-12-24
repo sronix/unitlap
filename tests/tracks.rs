@@ -11,13 +11,27 @@ use unitlap::{
 /// Curvature limit in 1/m at 11 m/s.
 const LIMIT: f64 = 10.0 / (11.0 * 11.0);
 
-/// Every track with its log version and the lowest sampled delay in ms at which a
-/// 2 m lookahead leaves the road. It does at every higher one too.
-const TRACKS: [(Track, u8, usize); 3] = [
-    (Track::LeftCorner, 1, 160),
-    (Track::RightCorner, 2, 170),
-    (Track::SBend, 3, 160),
+/// Every track with its log version and every sampled delay in ms at which a 2 m and
+/// a 4 m lookahead leave the road. They finish at all others.
+const TRACKS: [(Track, u8, &[usize], &[usize]); 4] = [
+    (Track::LeftCorner, 1, &[160, 170, 180, 190, 200], &[]),
+    (Track::RightCorner, 2, &[170, 180, 190, 200], &[]),
+    (Track::SBend, 3, &[160, 170, 180, 190, 200], &[]),
+    (
+        Track::Oval,
+        4,
+        &[120, 130, 140, 150, 160, 170, 180, 190, 200],
+        &[200],
+    ),
 ];
+
+fn expected_outcome(delay_ms: usize, exits: &[usize]) -> Outcome {
+    if exits.contains(&delay_ms) {
+        Outcome::Exit
+    } else {
+        Outcome::Finish
+    }
+}
 
 fn pure_pursuit(lookahead: f64) -> PurePursuit {
     PurePursuit::new(lookahead).expect("valid lookahead")
@@ -84,7 +98,7 @@ impl Controller for Unreachable {
 fn the_table_covers_every_track() {
     assert_eq!(Track::ALL, TRACKS.map(|(track, ..)| track));
     let names: Vec<_> = Track::ALL.iter().map(Track::to_string).collect();
-    assert_eq!(names, ["left corner", "right corner", "S-bend"]);
+    assert_eq!(names, ["left corner", "right corner", "S-bend", "oval"]);
 }
 
 #[test]
@@ -251,6 +265,7 @@ fn the_steering_goes_the_way_each_track_turns() {
         (Track::LeftCorner, true, false),
         (Track::RightCorner, false, true),
         (Track::SBend, true, true),
+        (Track::Oval, true, false),
     ] {
         let recording = track
             .record(&mut pure_pursuit(4.0), 0)
@@ -262,7 +277,7 @@ fn the_steering_goes_the_way_each_track_turns() {
 
 #[test]
 fn a_longer_lookahead_gains_finishes_on_every_track_and_loses_none() {
-    for (track, _, first_failure) in TRACKS {
+    for (track, _, short_exits, long_exits) in TRACKS {
         let comparison = track
             .compare(|| pure_pursuit(2.0), || pure_pursuit(4.0))
             .expect("valid commands");
@@ -280,15 +295,14 @@ fn a_longer_lookahead_gains_finishes_on_every_track_and_loses_none() {
         assert_eq!(expected.len(), 21);
 
         for pair in comparison.pairs() {
-            let baseline = if pair.delay_ms() < first_failure {
-                Outcome::Finish
-            } else {
-                Outcome::Exit
-            };
-            assert_eq!(pair.baseline.outcome, baseline, "{track}: {pair}");
-            assert_eq!(pair.candidate.outcome, Outcome::Finish, "{track}: {pair}");
+            let short = expected_outcome(pair.delay_ms(), short_exits);
+            let long = expected_outcome(pair.delay_ms(), long_exits);
+            assert_eq!(pair.baseline.outcome, short, "{track}: {pair}");
+            assert_eq!(pair.candidate.outcome, long, "{track}: {pair}");
         }
-        let failing: Vec<_> = (first_failure..=200).step_by(10).collect();
+        let failing: Vec<_> = delays()
+            .filter(|delay| short_exits.contains(delay) && !long_exits.contains(delay))
+            .collect();
         let gained: Vec<_> = comparison.gained_finishes().map(Pair::delay_ms).collect();
         assert_eq!(gained, failing, "{track}");
         assert_eq!(comparison.lost_finishes().count(), 0, "{track}");
@@ -316,40 +330,45 @@ fn the_tracks_differ_at_160_ms() {
             "160 ms: baseline exit at 4.329 s, candidate finish at 7.600 s",
             "160 ms: baseline finish at 7.438 s, candidate finish at 7.326 s",
             "160 ms: baseline exit at 4.074 s, candidate finish at 7.608 s",
+            "160 ms: baseline exit at 2.966 s, candidate finish at 12.211 s",
         ]
     );
 }
 
 #[test]
 fn every_drive_of_a_comparison_starts_with_a_fresh_controller() {
-    /// Steers for one drive only and then goes straight.
+    /// Steers for a number of steps that is enough for one drive only and then goes
+    /// straight.
     struct OneDrive(PurePursuit, usize);
 
     impl Controller for OneDrive {
         fn step(&mut self, observation: &Observation) -> Command {
-            self.1 += 1;
-            if self.1 > 1000 {
+            let Some(left) = self.1.checked_sub(1) else {
                 return Command { curvature: 0.0 };
-            }
+            };
+            self.1 = left;
             self.0.step(observation)
         }
     }
 
-    for (track, ..) in TRACKS {
-        let fresh = || OneDrive(pure_pursuit(4.0), 0);
+    for (track, _, _, exits) in TRACKS {
+        // A lap of the oval takes more than 12 s, the other courses less than 8 s.
+        let steps = if track == Track::Oval { 1300 } else { 1000 };
+        let fresh = || OneDrive(pure_pursuit(4.0), steps);
         let comparison = track
             .compare(fresh, || pure_pursuit(4.0))
             .expect("valid commands");
         for pair in comparison.pairs() {
             assert_eq!(pair.baseline, pair.candidate, "{track}");
-            assert_eq!(pair.baseline.outcome, Outcome::Finish, "{track}");
+            let expected = expected_outcome(pair.delay_ms(), exits);
+            assert_eq!(pair.baseline.outcome, expected, "{track}");
         }
     }
 }
 
 #[test]
 fn logs_name_their_track_and_replay_exactly() {
-    for (track, version, _) in TRACKS {
+    for (track, version, ..) in TRACKS {
         for lookahead in [2.0, 4.0] {
             for delay_ms in delays() {
                 let case = format!("{track}, {lookahead} m, {delay_ms} ms");
@@ -372,6 +391,14 @@ fn logs_name_their_track_and_replay_exactly() {
                 assert_eq!(replayed.track(), track, "{case}");
                 assert_eq!(replayed.samples(), recording.samples(), "{case}");
                 assert_eq!(replayed.controls(), recording.controls(), "{case}");
+                assert_eq!(
+                    replayed.checkpoint_times_ms(),
+                    recording.checkpoint_times_ms(),
+                    "{case}"
+                );
+                if track != Track::Oval {
+                    assert_eq!(recording.checkpoint_times_ms(), [0; 0], "{case}");
+                }
                 assert!(replayed == recording, "{case}");
                 assert_eq!(replayed.to_log(), log, "{case}");
             }
@@ -380,7 +407,7 @@ fn logs_name_their_track_and_replay_exactly() {
 }
 
 /// The same bytes mean another drive under another version, so the version alone
-/// must choose the track. Turning hard left leaves all three roads.
+/// must choose the track. Turning hard left leaves all four roads.
 #[test]
 fn the_version_alone_selects_the_track() {
     let log = |version: u16, requests: &[f64]| {
@@ -392,17 +419,23 @@ fn the_version_alone_selects_the_track() {
         log.extend(requests.iter().flat_map(|request| request.to_le_bytes()));
         log
     };
-    // All three leave the first straight after 50 ticks, before the first turn.
-    let logs = [1, 2, 3].map(|version| replay(&log(version, &[2.5; 50])).expect("valid log"));
+    // All four leave the first straight after 50 ticks, before the first turn.
+    let logs = [1, 2, 3, 4].map(|version| replay(&log(version, &[2.5; 50])).expect("valid log"));
     assert_eq!(
         logs.each_ref().map(|recording| recording.track()),
-        [Track::LeftCorner, Track::RightCorner, Track::SBend]
+        [
+            Track::LeftCorner,
+            Track::RightCorner,
+            Track::SBend,
+            Track::Oval
+        ]
     );
-    assert_eq!(logs[0].samples(), logs[1].samples());
-    assert_eq!(logs[0].samples(), logs[2].samples());
-    assert!(logs[0] != logs[1] && logs[0] != logs[2]);
+    for other in &logs[1..] {
+        assert_eq!(logs[0].samples(), other.samples());
+        assert!(logs[0] != *other);
+    }
 
-    for rejected in [0, 4, 256, 512, 768, u16::MAX] {
+    for rejected in [0, 5, 256, 512, 768, 1024, u16::MAX] {
         let error = replay(&log(rejected, &[2.5; 50])).expect_err("unknown version");
         assert!(matches!(
             error,
@@ -410,7 +443,7 @@ fn the_version_alone_selects_the_track() {
         ));
         assert_eq!(
             error.to_string(),
-            format!("unsupported log version {rejected}: expected 1, 2 or 3")
+            format!("unsupported log version {rejected}: expected 1, 2, 3 or 4")
         );
     }
 
@@ -419,7 +452,7 @@ fn the_version_alone_selects_the_track() {
         .record(&mut pure_pursuit(4.0), 0)
         .expect("valid commands")
         .to_log();
-    for other in [1, 3] {
+    for other in [1, 3, 4] {
         saved[8] = other;
         assert!(matches!(
             replay(&saved),

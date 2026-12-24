@@ -1,15 +1,17 @@
-//! Geometry of the built-in tracks: a straight, one or two tangent arcs and a
-//! second straight.
+//! Geometry of the built-in tracks. All lengths are in metres and angles in radians.
 //!
-//! On every track the first arc starts at the origin, where the road points along
-//! +x. All lengths are in metres and angles in radians.
+//! The open tracks are a straight, one or two tangent arcs and a second straight. On
+//! each the first arc starts at the origin, where the road points along +x. The
+//! closed one is in [`oval`].
 //!
-//! Only left turns that start at the origin are worked out here. The right corner
+//! On the open tracks only left turns that start at the origin are worked out here. The right corner
 //! is a mirrored left one. The S-bend is its own first half, up to the point where
 //! the arcs meet, followed by the same half turned by 180 degrees.
 
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, SQRT_2};
 use std::fmt;
+
+mod oval;
 
 const LEFT_CORNER_RADIUS: f64 = 15.0;
 const RIGHT_CORNER_RADIUS: f64 = 13.0;
@@ -31,7 +33,8 @@ const DISK_RADIUS: f64 = 0.9;
 /// Clearance to the road edge while the disk is on the centerline.
 const CENTERED_CLEARANCE: f64 = ROAD_HALF_WIDTH - DISK_RADIUS;
 
-/// Where every run starts: on the centerline, at the beginning of the approach.
+/// Where every run starts: on the centerline, at the beginning of an open track's
+/// approach or halfway along the lower straight of the oval.
 pub const START: Pose = Pose {
     x: -APPROACH_LENGTH,
     y: 0.0,
@@ -40,8 +43,8 @@ pub const START: Pose = Pose {
 
 /// Position and direction of the vehicle.
 ///
-/// On every [`Track`] the first turn starts at the origin, where the road points
-/// along +x.
+/// Every run starts at `(-25, 0)` with a heading of 0. On the open tracks the first
+/// turn then starts at the origin.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
     /// Metres along the direction of the first straight.
@@ -54,9 +57,11 @@ pub struct Pose {
 
 /// One of the built-in tracks.
 ///
-/// Every track is an open course on a road 4 m wide: a 25 m straight, the turns
-/// and a 35 m straight, each tangent to the next. The vehicle, the speed of 11 m/s
-/// and all other rules are the same on each.
+/// The first three are open courses: a 25 m straight, the turns and a 35 m straight,
+/// each tangent to the next. A drive finishes at the end of the second straight.
+/// [`Oval`](Self::Oval) is a closed circuit, and a drive finishes after one lap. The
+/// road is 4 m wide, and the vehicle, the speed of 11 m/s and all other rules are the
+/// same on every track.
 ///
 /// [`simulate`](Self::simulate), [`compare`](Self::compare) and
 /// [`record`](Self::record) drive on the chosen track. The free functions with the
@@ -81,6 +86,32 @@ pub enum Track {
     /// A 45° left turn and then a 45° right turn, both with a 15 m centerline
     /// radius. The two straights are parallel.
     SBend,
+    /// A closed circuit, driven counterclockwise: two 20 m straights joined by two
+    /// 180° left turns with a 15 m centerline radius. A lap is 40 + 30π m along the
+    /// centerline, about 134 m.
+    ///
+    /// The start is at `(-25, 0)`, halfway along the lower straight and heading
+    /// along +x. A lap has to pass three checkpoints in this order and then the
+    /// start line again:
+    ///
+    /// | Gate | Center | Direction |
+    /// | --- | --- | --- |
+    /// | 1, halfway around the right turn | `(0, 15)` | +y |
+    /// | 2, halfway along the upper straight | `(-25, 30)` | -x |
+    /// | 3, halfway around the left turn | `(-50, 15)` | -y |
+    /// | Finish, the start line | `(-25, 0)` | +x |
+    ///
+    /// Each gate runs across the road from edge to edge. It counts when the center of
+    /// the disk crosses it in the driving direction and all gates before it have
+    /// counted. Leaving the start is not a crossing. A gate counts at the first
+    /// check, one every millisecond, that finds the disk on the line or past it. If
+    /// the disk is off the road at that same check, the drive ends as an exit and the
+    /// gate does not count.
+    ///
+    /// [`Run::seconds`](crate::Run::seconds) of a finished drive is the lap time, and
+    /// [`Recording::checkpoint_times_ms`](crate::Recording::checkpoint_times_ms) has
+    /// the times at the three checkpoints.
+    Oval,
 }
 
 impl fmt::Display for Track {
@@ -89,27 +120,20 @@ impl fmt::Display for Track {
             Self::LeftCorner => "left corner",
             Self::RightCorner => "right corner",
             Self::SBend => "S-bend",
+            Self::Oval => "oval",
         })
     }
 }
 
 impl Track {
     /// Every built-in track, the reference track first.
-    pub const ALL: &'static [Self] = &[Self::LeftCorner, Self::RightCorner, Self::SBend];
+    pub const ALL: &'static [Self] =
+        &[Self::LeftCorner, Self::RightCorner, Self::SBend, Self::Oval];
 
     /// Distance from the disk to the road edge. Negative once the disk has crossed
     /// it.
     pub(crate) fn clearance(self, x: f64, y: f64) -> f64 {
         CENTERED_CLEARANCE - self.locate(x, y).offset
-    }
-
-    /// Whether the center of the disk has reached the end of the second straight.
-    pub(crate) fn is_finished(self, x: f64, y: f64) -> bool {
-        match self {
-            Self::LeftCorner => y >= LEFT_CORNER_RADIUS + EXIT_LENGTH,
-            Self::RightCorner => -y >= RIGHT_CORNER_RADIUS + EXIT_LENGTH,
-            Self::SBend => x >= S_BEND_END.0 + EXIT_LENGTH,
-        }
     }
 
     /// The centerline point `lookahead` metres past the one nearest to a position.
@@ -130,6 +154,7 @@ impl Track {
                 (S_BEND_END.0 - x, S_BEND_END.1 - y)
             }
             Self::SBend => turn_centerline(S_BEND_RADIUS, distance),
+            Self::Oval => oval::centerline(distance),
         }
     }
 
@@ -140,13 +165,53 @@ impl Track {
             Self::LeftCorner => locate_on_corner(LEFT_CORNER_RADIUS, x, y),
             Self::RightCorner => locate_on_corner(RIGHT_CORNER_RADIUS, x, -y),
             Self::SBend => locate_on_s_bend(x, y),
+            Self::Oval => oval::locate(x, y),
         }
+    }
+}
+
+/// Something that counts towards the end of the course.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Passed {
+    /// The next checkpoint of the oval.
+    Checkpoint,
+    /// The end of the course.
+    Finish,
+}
+
+/// Follows one drive to the end of its course.
+pub struct Progress {
+    track: Track,
+    /// Stays at the start on the open tracks.
+    lap: oval::Lap,
+}
+
+impl Progress {
+    /// A drive that is still at the start.
+    pub fn new(track: Track) -> Self {
+        Self {
+            track,
+            lap: oval::Lap::new(),
+        }
+    }
+
+    /// Takes the next position of the center of the disk and tells what it passed.
+    pub fn advance(&mut self, x: f64, y: f64) -> Option<Passed> {
+        // An open track ends with its second straight.
+        let is_finished = match self.track {
+            Track::LeftCorner => y >= LEFT_CORNER_RADIUS + EXIT_LENGTH,
+            Track::RightCorner => -y >= RIGHT_CORNER_RADIUS + EXIT_LENGTH,
+            Track::SBend => x >= S_BEND_END.0 + EXIT_LENGTH,
+            Track::Oval => return self.lap.advance(x, y),
+        };
+        is_finished.then_some(Passed::Finish)
     }
 }
 
 /// A position relative to the centerline.
 struct RoadPosition {
-    /// Distance along the centerline from the start of the first turn.
+    /// Distance along the centerline from the start of the first turn, or from the
+    /// start of the drive on the oval.
     distance: f64,
     /// Unsigned distance to the side of the centerline.
     offset: f64,
@@ -260,7 +325,11 @@ fn locate_on_circle(radius: f64, x: f64, below_center: f64) -> RoadPosition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use Track::{LeftCorner, RightCorner, SBend};
+    use Track::{LeftCorner, Oval, RightCorner, SBend};
+
+    /// The tracks with two straights that go on without end. The oval has its own
+    /// tests.
+    const OPEN: [Track; 3] = [LeftCorner, RightCorner, SBend];
 
     fn assert_close(actual: f64, expected: f64) {
         assert!(
@@ -283,6 +352,7 @@ mod tests {
                 (15.0 * FRAC_PI_4, 1.0 / 15.0),
                 (15.0 * FRAC_PI_4, -1.0 / 15.0),
             ],
+            Oval => unreachable!("the oval is not an open track"),
         }
     }
 
@@ -313,7 +383,7 @@ mod tests {
 
     #[test]
     fn the_centerline_follows_its_sections() {
-        for &track in Track::ALL {
+        for track in OPEN {
             let turns = turns_length(track);
             // Every quarter metre, and both sides of every place where sections meet.
             let mut distances: Vec<f64> = (-160..=400).map(|i| f64::from(i) / 4.0).collect();
@@ -337,7 +407,7 @@ mod tests {
 
     #[test]
     fn positions_beside_the_road_locate_to_their_section() {
-        for &track in Track::ALL {
+        for track in OPEN {
             let turns = turns_length(track);
             let middle = arcs(track)[0].0;
             for distance in [
@@ -459,7 +529,7 @@ mod tests {
 
     #[test]
     fn no_centerline_point_is_nearer_than_the_projection() {
-        for &track in Track::ALL {
+        for track in OPEN {
             let centerline: Vec<_> = (-480..=960)
                 .map(|i| f64::from(i) / 8.0)
                 .map(|distance| (distance, walk(track, distance)))
@@ -485,8 +555,18 @@ mod tests {
         }
     }
 
+    fn is_finished(track: Track, x: f64, y: f64) -> bool {
+        Progress::new(track).advance(x, y) == Some(Passed::Finish)
+    }
+
     #[test]
-    fn every_course_starts_and_ends_on_the_centerline() {
+    fn every_open_track_is_covered() {
+        let all: Vec<_> = OPEN.into_iter().chain([Oval]).collect();
+        assert_eq!(Track::ALL, all);
+    }
+
+    #[test]
+    fn every_open_course_starts_and_ends_on_the_centerline() {
         assert_eq!((START.x, START.y, START.heading), (-25.0, 0.0, 0.0));
         // Each arc of the S-bend covers 15 m times the sine of 45 degrees along x
         // and 15 m less that along y.
@@ -500,13 +580,13 @@ mod tests {
             assert_near(track.centerline(length), end, "end");
             assert_close(track.clearance(START.x, START.y), 1.1);
             assert_close(track.clearance(end.0, end.1), 1.1);
-            assert!(!track.is_finished(START.x, START.y));
+            assert!(!is_finished(track, START.x, START.y));
             // The finish line runs across the road, at a right angle to it.
             for side in [-1.0, 0.0, 1.0] {
                 for (ahead, finished) in [(-1e-6, false), (1e-6, true)] {
                     let x = end.0 + ahead * forward.0 - side * forward.1;
                     let y = end.1 + ahead * forward.1 + side * forward.0;
-                    assert_eq!(track.is_finished(x, y), finished, "{track}: ({x}, {y})");
+                    assert_eq!(is_finished(track, x, y), finished, "{track}: ({x}, {y})");
                 }
             }
         }

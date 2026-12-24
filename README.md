@@ -29,7 +29,7 @@ git clone https://github.com/sronix/unitlap.git
 cd unitlap
 cargo run --locked                    # compare the controllers
 cargo run --locked --example replay   # the last second before the exit
-cargo run --locked --example tracks   # the same comparison on three tracks
+cargo run --locked --example tracks   # the same comparison on every track
 ```
 
 Then try a correction. This controller aims 2 m ahead like the original and damps
@@ -184,15 +184,17 @@ sampled delays. It says nothing about other courses or the delays in between.
 
 ## Drive on other tracks
 
-There are three built-in tracks. Each has a 25 m straight before the turns, a 35 m
-straight after them and a road 4 m wide. The vehicle, the speed of 11 m/s and the
-rules are the same on all three.
+There are four built-in tracks. The first three are open courses with a 25 m
+straight before the turns and a 35 m straight after them. The oval is a closed
+circuit that finishes after one lap. The road is 4 m wide, and the
+vehicle, the speed of 11 m/s and the other rules are the same on all four.
 
 | Track | Turns (centerline radius) |
 | --- | --- |
 | `Track::LeftCorner` | 90° left (15 m) |
 | `Track::RightCorner` | 90° right (13 m) |
 | `Track::SBend` | 45° left, then 45° right (15 m each) |
+| `Track::Oval` | 180° left, twice (15 m each) |
 
 `simulate`, `compare` and `record` drive on the left corner. `Track` has methods
 with the same names for any track, so one test can cover all of them:
@@ -221,11 +223,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | left corner | 16/21 | 21/21 | exit at 4.329 s | finish at 7.600 s |
 | right corner | 17/21 | 21/21 | finish at 7.438 s | finish at 7.326 s |
 | S-bend | 16/21 | 21/21 | exit at 4.074 s | finish at 7.608 s |
+| oval | 12/21 | 20/21 | exit at 2.966 s | finish at 12.211 s |
 
-With 160 ms of delay, the 2 m lookahead leaves the road on the left corner and the
-S-bend but finishes the tighter right corner, where it first fails at 170 ms. These
-are results on three tracks at the sampled delays. They do not show that 4 m is
-better on every track.
+With 160 ms of delay, the 2 m lookahead leaves the road on the left corner, the
+S-bend and the oval but finishes the tighter right corner, where it first fails at
+170 ms. On the oval it fails at every sampled delay from 120 ms on. The 4 m lookahead
+fails only once, on the oval at 200 ms. These are results on four tracks at the
+sampled delays. They do not show that 4 m is better on every track.
 
 The simulation tells each `Observation` its track, so a controller needs no change.
 Code that builds an `Observation` by hand, for example to test a controller, now
@@ -278,6 +282,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   controller.
 - **`samples()`** has the position, heading and clearance at every millisecond,
   from 0 through the check that ended the run. Iterate it to play the drive back.
+- **`checkpoint_times_ms()`** has the times at which the drive passed the checkpoints
+  of the oval. It is empty on the other tracks.
 - **`controls()`** has one entry every 10 ms: the curvature the controller
   requested, before the limit, and the curvature applied from that moment to the
   next entry, after the limit and the delay.
@@ -309,8 +315,8 @@ back.
 
 The log holds the speed, the delay and every request without rounding, in at most
 12,022 bytes. The track, start, timing and vehicle model are not in it; the format
-version stands for them. Version 1 is the left corner, 2 the right corner and 3 the
-S-bend, all with the same layout. These numbers keep their meaning, so logs saved
+version stands for them. Version 1 is the left corner, 2 the right corner, 3 the
+S-bend and 4 the oval, all with the same layout. These numbers keep their meaning, so logs saved
 before there were several tracks replay as they did. `replay` rejects any other
 version and computes everything else again. It
 checks the log's structure and settings, that every request is finite, and that
@@ -355,7 +361,7 @@ could in principle finish again.
 The controller settings were picked by hand, and `revised` was compared on the
 same corner that exposed the failure. The model has no tire slip, braking,
 sensor error or traffic. The results say nothing about courses other than the
-three built-in tracks or about the safety of a real vehicle.
+four built-in tracks or about the safety of a real vehicle.
 
 ## Command output
 

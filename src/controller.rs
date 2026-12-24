@@ -78,8 +78,11 @@ impl Observation {
     ///
     /// Zero gives the nearest point itself and negative values give points
     /// behind it. If several points are equally near, the one that comes first
-    /// along the course counts. The straights continue without end in both
-    /// directions.
+    /// along the course from the start counts.
+    ///
+    /// On the open tracks the straights continue without end in both directions.
+    /// [`Track::Oval`] is closed, so there the distance goes on around the lap, any
+    /// number of times and in either direction.
     pub fn target(&self, lookahead: f64) -> (f64, f64) {
         self.track.target(self.pose.x, self.pose.y, lookahead)
     }
@@ -117,6 +120,11 @@ pub struct PurePursuit {
 impl PurePursuit {
     /// Creates a controller that aims `lookahead` metres past the centerline
     /// point nearest to the vehicle.
+    ///
+    /// On [`Track::Oval`] a lookahead of exactly one lap, or several, leads back to
+    /// that nearest point. If the vehicle is on the centerline, as it is at the start,
+    /// no arc leads there, and the run ends with
+    /// [`RunError::InvalidCommand`](crate::RunError::InvalidCommand).
     ///
     /// ```
     /// use unitlap::PurePursuit;

@@ -43,6 +43,7 @@ pub struct Recording {
     speed: f64,
     samples: Vec<Sample>,
     controls: Vec<Control>,
+    checkpoint_times_ms: Vec<usize>,
 }
 
 impl Recording {
@@ -76,12 +77,35 @@ impl Recording {
         &self.controls
     }
 
+    /// When the drive passed each checkpoint of [`Track::Oval`], in milliseconds
+    /// since the start and in the order of the lap.
+    ///
+    /// Each is the time of the first sample at or past the checkpoint. There are three
+    /// after a full lap, and only those that were reached if the drive ended early.
+    /// The finish is not among them, because its time is [`Run::seconds`]. The other
+    /// tracks have no checkpoints, so there the slice is empty.
+    ///
+    /// ```
+    /// use unitlap::{Outcome, PurePursuit, Track};
+    ///
+    /// let lap = Track::Oval.record(&mut PurePursuit::new(4.0)?, 100)?;
+    /// assert_eq!(lap.run().outcome, Outcome::Finish);
+    /// for &time_ms in lap.checkpoint_times_ms() {
+    ///     println!("{time_ms} ms at {:?}", lap.samples()[time_ms].pose);
+    /// }
+    /// assert_eq!(lap.checkpoint_times_ms().len(), 3);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn checkpoint_times_ms(&self) -> &[usize] {
+        &self.checkpoint_times_ms
+    }
+
     /// Encodes the drive as a log for [`replay`].
     ///
     /// The log holds the speed, the steering delay and every request exactly as
-    /// the controller made it. It leaves out the samples, the applied curvatures
-    /// and the result, because a replay computes them again. It is 22 bytes plus
-    /// 8 per control tick, so at most 12,022 bytes:
+    /// the controller made it. It leaves out the samples, the applied curvatures,
+    /// the checkpoint times and the result, because a replay computes them again.
+    /// It is 22 bytes plus 8 per control tick, so at most 12,022 bytes:
     ///
     /// | Bytes | Content |
     /// | --- | --- |
@@ -102,6 +126,7 @@ impl Recording {
     /// | 1 | [`Track::LeftCorner`] |
     /// | 2 | [`Track::RightCorner`] |
     /// | 3 | [`Track::SBend`] |
+    /// | 4 | [`Track::Oval`] |
     pub fn to_log(&self) -> Vec<u8> {
         let requests = self.controls.iter().map(|control| control.requested);
         log::encode(self.track, self.speed, self.run.delay_ms, requests)
@@ -244,6 +269,7 @@ fn capture<E: From<RunError>>(
         speed,
         samples: history.samples,
         controls: history.controls,
+        checkpoint_times_ms: history.checkpoint_times_ms,
     })
 }
 
@@ -251,6 +277,7 @@ fn capture<E: From<RunError>>(
 struct History {
     samples: Vec<Sample>,
     controls: Vec<Control>,
+    checkpoint_times_ms: Vec<usize>,
 }
 
 // Sample indices are used as milliseconds.
@@ -271,6 +298,10 @@ impl Observer for History {
             requested,
             applied,
         });
+    }
+
+    fn checkpoint(&mut self, index: usize) {
+        self.checkpoint_times_ms.push(index);
     }
 }
 
@@ -315,8 +346,8 @@ mod tests {
         assert_eq!(replayed, 63);
     }
 
-    /// The longest possible run. No supported speed is slow enough for it, so
-    /// its log is refused.
+    /// The longest possible run. No supported speed is slow enough for it on this
+    /// track, so its log is refused.
     #[test]
     fn a_timeout_is_recorded_to_the_last_check() {
         let mut controller = PurePursuit::new(2.0).expect("valid lookahead");

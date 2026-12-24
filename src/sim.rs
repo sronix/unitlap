@@ -9,7 +9,7 @@ use std::error::Error;
 use std::fmt;
 
 use crate::controller::{Command, Controller, Observation};
-use crate::track::{self, Pose, Track};
+use crate::track::{self, Passed, Pose, Progress, Track};
 
 /// Speed of every run made through [`simulate`], in m/s.
 pub const REFERENCE_SPEED: f64 = 11.0;
@@ -36,7 +36,8 @@ pub const SAMPLES_PER_CONTROL: usize = 10;
 /// How a run ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    /// The center of the disk reached the end of the course.
+    /// The center of the disk reached the end of the course. On [`Track::Oval`] that
+    /// takes a whole lap through every checkpoint.
     Finish,
     /// The disk crossed the road edge.
     Exit,
@@ -184,11 +185,14 @@ pub(crate) trait Observer {
     /// The request made at a control tick and the curvature that applies from
     /// that tick to the next.
     fn control(&mut self, tick: usize, requested: f64, applied: f64);
+    /// The state after `index` steps is the first one at or past a checkpoint.
+    fn checkpoint(&mut self, index: usize);
 }
 
 impl Observer for () {
     fn sample(&mut self, _: usize, _: Pose, _: f64) {}
     fn control(&mut self, _: usize, _: f64, _: f64) {}
+    fn checkpoint(&mut self, _: usize) {}
 }
 
 /// Drives `track` once, applying each steering request `delay_controls`
@@ -226,6 +230,7 @@ pub(crate) fn drive_observed<E: From<RunError>>(
     let max_curvature = MAX_LATERAL_ACCELERATION / speed.powi(2);
 
     let mut pose = track::START;
+    let mut progress = Progress::new(track);
     let mut pending = VecDeque::from(vec![0.0; delay_controls]);
     let mut curvature = 0.0;
     let mut min_clearance = track.clearance(pose.x, pose.y);
@@ -263,8 +268,10 @@ pub(crate) fn drive_observed<E: From<RunError>>(
         if clearance < 0.0 {
             return result(Outcome::Exit, seconds, min_clearance);
         }
-        if track.is_finished(pose.x, pose.y) {
-            return result(Outcome::Finish, seconds, min_clearance);
+        match progress.advance(pose.x, pose.y) {
+            Some(Passed::Checkpoint) => observer.checkpoint(sample + 1),
+            Some(Passed::Finish) => return result(Outcome::Finish, seconds, min_clearance),
+            None => {}
         }
     }
     result(Outcome::Timeout, TIMEOUT_SECONDS as f64, min_clearance)
@@ -389,6 +396,18 @@ mod tests {
         assert!(run.seconds >= expected && run.seconds < expected + 0.001);
     }
 
+    /// Keeps the indices of the samples at which checkpoints were passed.
+    #[derive(Default)]
+    struct Checkpoints(Vec<usize>);
+
+    impl Observer for Checkpoints {
+        fn sample(&mut self, _: usize, _: Pose, _: f64) {}
+        fn control(&mut self, _: usize, _: f64, _: f64) {}
+        fn checkpoint(&mut self, index: usize) {
+            self.0.push(index);
+        }
+    }
+
     #[test]
     fn halving_the_sampling_interval_changes_no_outcome_on_any_track() {
         for &track in Track::ALL {
@@ -396,13 +415,29 @@ mod tests {
                 for delay in 0..=MAX_DELAY_MS / CONTROL_PERIOD_MS {
                     let [coarse, fine] = [1, 2].map(|factor| {
                         let mut controller = PurePursuit::new(lookahead).expect("valid lookahead");
-                        let samples = factor * SAMPLES_PER_CONTROL;
-                        drive(&mut controller, track, REFERENCE_SPEED, delay, samples)
-                            .expect("valid commands")
+                        let mut checkpoints = Checkpoints::default();
+                        let run = drive_observed::<RunError>(
+                            |observation| Ok(controller.step(observation)),
+                            track,
+                            REFERENCE_SPEED,
+                            delay,
+                            factor * SAMPLES_PER_CONTROL,
+                            &mut checkpoints,
+                        )
+                        .expect("valid commands");
+                        (run, checkpoints.0)
                     });
+                    let ((coarse, checkpoints), (fine, fine_checkpoints)) = (coarse, fine);
                     let case = format!("{track}, {lookahead} m, {} ms", coarse.delay_ms);
                     assert_eq!(coarse.outcome, fine.outcome, "{case}");
                     assert!((coarse.seconds - fine.seconds).abs() < 0.001, "{case}");
+
+                    // The finer check sees each checkpoint at the same sample or at
+                    // the one halfway before it.
+                    assert_eq!(checkpoints.len(), fine_checkpoints.len(), "{case}");
+                    for (coarse, fine) in checkpoints.iter().zip(&fine_checkpoints) {
+                        assert!((2 * coarse - 1..=2 * coarse).contains(fine), "{case}");
+                    }
                 }
             }
         }
