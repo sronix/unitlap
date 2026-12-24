@@ -244,7 +244,8 @@ let on_s_bend = Track::SBend.observation(pose, 11.0);
 ## Record and replay a drive
 
 `record` takes the same arguments as `simulate` and keeps the whole drive. For
-another track, use the method, as in `Track::SBend.record(...)`. You can save it as a small log, and `replay` drives it again without the controller:
+another track, use the method, as in `Track::SBend.record(...)`. You can save it as
+a small log, and `replay` drives it again without the controller:
 
 ```rust,no_run
 use std::fs::File;
@@ -333,8 +334,8 @@ or end the drive at another tick, so that the log is rejected.
 Each controller drives alone at 21 steering delays, from 0 to 200 ms in 10 ms
 steps.
 
-- **Course:** the left corner: a 25 m straight, a 90° left turn with a 15 m centerline radius and
-  a 35 m straight. The road is 4 m wide.
+- **Course:** the left corner: a 25 m straight, a 90° left turn with a 15 m
+  centerline radius and a 35 m straight. The road is 4 m wide.
 - **Vehicle:** a disk with a 0.9 m radius that starts on the centerline and moves
   at constant speed. It follows circular arcs.
 - **Steering:** every 10 ms the controller picks the arc through the centerline
