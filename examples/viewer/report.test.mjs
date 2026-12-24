@@ -1,0 +1,107 @@
+// Checks the words, numbers and times of report.js with nothing but Node:
+//   node --test examples/viewer/report.test.mjs
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import vm from "node:vm";
+
+const names = ["FINDINGS", "isListed", "eventsOf", "openingEvent", "describe", "valueOf", "notesOn", "placeAfter"];
+const [model, script] = ["model.js", "report.js"].map((name) =>
+  readFileSync(new URL(name, import.meta.url), "utf8"));
+const report = vm.runInThisContext(`(() => {${model}\n${script}\nreturn { ${names.join(", ")} }; })()`);
+
+// A drive with its lowest clearance, in mm, at the given time.
+const drive = (outcome, end, lowest, least) => ({ outcome, end, lowest, clearance: { [lowest]: least } });
+const finish = drive("finish", 7065, 4100, 360);
+const later = drive("finish", 7117, 4057, 95);
+const exit = drive("exit", 3990, 3990, -0.4);
+const timeout = drive("timeout", 15000, 700, 1100);
+
+const both = { findings: ["slower", "closer"], time: 52, clearance: -265 };
+const slower = { findings: ["slower"], time: 1, clearance: 48 };
+const closer = { findings: ["closer"], time: -3, clearance: -0.4 };
+const better = { findings: [], time: -12, clearance: 20 };
+const tie = { findings: [], time: 0, clearance: 0 };
+const lost = { findings: ["lost"] };
+const none = { findings: [] };
+
+test("each finding has its own measured moment", () => {
+  const events = (item, pair) => report.eventsOf(item, pair).map(({ label, time }) => [label, time]);
+  assert.deepEqual(events(both, [finish, later]), [
+    ["Slower: baseline finish", 7065], ["Clearance: candidate's minimum", 4057],
+  ]);
+  assert.deepEqual(events(lost, [finish, exit]), [["Lost: candidate exit", 3990]]);
+  assert.deepEqual(events(lost, [finish, timeout]), [["Lost: candidate timeout", 15000]]);
+  assert.deepEqual(events(none, [exit, exit]), []);
+});
+
+test("a case opens at the chosen finding or else at its earliest", () => {
+  const opens = (category, item, pair) => report.openingEvent(category, item, pair)?.time;
+  const pair = [finish, later];
+  assert.deepEqual(["slower", "closer", "all", "lost"].map((key) => opens(key, both, pair)), [7065, 4057, 4057, 4057]);
+  // Neither finding goes first when the minimum comes after the baseline's finish.
+  const end = [finish, { ...later, lowest: 7100, clearance: { 7100: 95 } }];
+  assert.deepEqual(["slower", "closer", "all"].map((key) => opens(key, both, end)), [7065, 7100, 7065]);
+  assert.equal(opens("closer", slower, pair), 7065);
+  assert.equal(opens("lost", lost, [finish, exit]), 3990);
+  // The page then opens it like any other pair.
+  for (const item of [none, better, tie]) assert.equal(opens("all", item, pair), undefined);
+});
+
+test("a case is in every list that has it and always among all", () => {
+  const lists = (item) => ["all", ...Object.keys(report.FINDINGS)].filter((key) => report.isListed(key, item));
+  assert.deepEqual([both, slower, lost, none].map(lists),
+    [["all", "slower", "closer"], ["all", "slower"], ["all", "lost"], ["all"]]);
+});
+
+test("differences say which way they go", () => {
+  const say = (item, hasValues = false) => report.describe(item, [finish, later], hasValues);
+  assert.equal(say(both), "52 ms slower, 0.265 m less minimum clearance");
+  assert.equal(say(both, true),
+    "52 ms slower (7.065 s to 7.117 s), 0.265 m less minimum clearance (0.360 m to 0.095 m)");
+  assert.equal(say(better), "12 ms faster, 0.020 m more minimum clearance");
+  assert.equal(say(closer), "3 ms faster, 0.400 mm less minimum clearance");
+  assert.equal(say(tie), "Same time, same minimum clearance");
+});
+
+test("a drive that did not finish is not compared", () => {
+  const say = (item, ...pair) => report.describe(item, pair, true);
+  assert.equal(say(lost, finish, exit), "Lost finish: baseline finish at 7.065 s, candidate exit at 3.990 s");
+  assert.equal(say(none, exit, timeout), "Neither finished: baseline exit at 3.990 s, candidate timeout at 15.000 s");
+  assert.equal(say(none, exit, finish),
+    "Only the candidate finished: baseline exit at 3.990 s, candidate finish at 7.065 s");
+});
+
+test("numbers belong to the chosen list and never hide a difference", () => {
+  const shown = (category, items) => items.map((item) => report.valueOf(category, item, [finish, exit]));
+  const items = [both, slower, closer, better, tie, lost, none];
+  assert.deepEqual(shown("all", items), Array(7).fill(""));
+  assert.deepEqual(shown("lost", items), ["", "", "", "", "", "3.990", ""]);
+  assert.deepEqual(shown("slower", items), ["+52", "+1", "−3", "−12", "0", "", ""]);
+  assert.deepEqual(shown("closer", items), ["−265", "+48", "−<1", "+20", "0", "", ""]);
+});
+
+test("the notes tell what is in two lists and what is in none", () => {
+  const notes = (...entries) => report.notesOn(entries.map(([item]) => item), entries.map(([, pair]) => pair));
+  assert.deepEqual(notes([both, [finish, later]], [both, [finish, later]], [none, [exit, timeout]]), [
+    "2 cases: both slower and with reduced clearance, so in two lists.",
+    "1 case: neither finished, which is in no list.",
+  ]);
+  assert.deepEqual(notes([tie, [finish, finish]], [none, [exit, finish]]), [
+    "No regression in any case.",
+    "1 case: both finished without a finding.",
+    "1 case: only the candidate finished.",
+  ]);
+  assert.deepEqual(notes([lost, [finish, exit]]), []);
+});
+
+test("the arrow keys follow the layout and stop at its edges", () => {
+  const after = (place, key, isUpright = false) => report.placeAfter(place, key, [4, 21], isUpright);
+  assert.deepEqual(after([1, 5], "ArrowRight"), [1, 6]);
+  assert.deepEqual(after([1, 5], "ArrowUp"), [0, 5]);
+  assert.deepEqual(after([1, 5], "ArrowRight", true), [2, 5]);
+  assert.deepEqual(after([1, 5], "ArrowUp", true), [1, 4]);
+  assert.deepEqual([after([0, 0], "ArrowLeft"), after([3, 20], "ArrowDown")], [[0, 0], [3, 20]]);
+  assert.deepEqual([after([2, 5], "Home"), after([2, 5], "End")], [[2, 0], [2, 20]]);
+  for (const key of ["Enter", " ", "Tab", "a"]) assert.equal(after([1, 5], key), null);
+});

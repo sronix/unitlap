@@ -5,6 +5,8 @@ use unitlap::{Controller, DriveCommand, DriveRecording, Outcome, Recording, Samp
 use super::*;
 use crate::data::{self, clearance};
 
+mod regressions;
+
 fn record(track: Track, lookahead: f64, delay_ms: usize) -> Recording {
     let mut controller = PurePursuit::new(lookahead).expect("valid lookahead");
     track.record(&mut controller, delay_ms).expect("valid run")
@@ -655,10 +657,14 @@ fn the_page_stands_alone() {
     });
     assert!(documents[0] == documents[1] && documents[0] == documents[2]);
 
-    let document = &documents[0];
+    assert_loads_nothing(&documents[0], 3);
+}
+
+/// Checks a page without its data.
+fn assert_loads_nothing(document: &str, scripts: usize) {
     assert!(document.starts_with("<!DOCTYPE html>"));
     assert!(document.contains("content=\"default-src 'none'; "));
-    for (part, count) in [("<script", 3), ("</script>", 3), ("<style>", 1)] {
+    for (part, count) in [("<script", scripts), ("</script>", scripts), ("<style>", 1)] {
         assert_eq!(document.matches(part).count(), count, "{part}");
     }
     for absent in [

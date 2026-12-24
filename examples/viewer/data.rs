@@ -1,6 +1,6 @@
 //! The measurements in the page, as JSON.
 //!
-//! Every string in it is written in this example or is the name of a track or an
+//! Every string in it is written in the examples or is the name of a track or an
 //! outcome. Nothing that a log or a command line contains gets in except as a number.
 
 use std::fmt::Display;
@@ -8,6 +8,7 @@ use std::fmt::Display;
 use unitlap::{CONTROL_PERIOD_MS, Control, DriveRecording, Recording, Run, Sample, Track};
 
 use crate::course::{Course, units};
+use crate::regressions::Report;
 
 /// Highest speed of the vehicle in m/s, which `Track::drive` documents.
 const TOP_SPEED: f64 = 20.0;
@@ -104,12 +105,15 @@ pub struct Comparison {
     /// Index of the track and of the pair that the page opens with.
     pub first: [usize; 2],
     pub tracks: Vec<(Track, Vec<[Drive; 2]>)>,
+    /// What the page says about the pairs before it opens one. Other pages have none.
+    pub report: Option<Report>,
 }
 
 impl Comparison {
     pub fn to_json(&self) -> String {
         let label = |[name, short, role]: &[&str; 3]| {
-            format!(r#"{{"name":"{name}","short":"{short}","role":"{role}"}}"#)
+            let [name, short, role] = [name, short, role].map(|part| text(part));
+            format!(r#"{{"name":{name},"short":{short},"role":{role}}}"#)
         };
         let baselines = if self.baselines.is_empty() {
             String::new()
@@ -128,8 +132,9 @@ impl Comparison {
             let pairs = pairs.iter().map(|pair| list(pair.iter().map(drive)));
             format!("{{{},\"pairs\":{}}}", course(*track), list(pairs))
         });
+        let report = self.report.as_ref().map_or(String::new(), Report::to_json);
         format!(
-            r#"{{"runs":{},{baselines}"delays":{},"first":{},"tracks":{}}}"#,
+            r#"{{"runs":{},{baselines}{report}"delays":{},"first":{},"tracks":{}}}"#,
             list(self.runs.iter().map(label)),
             list(&self.delays),
             list(self.first),
@@ -278,7 +283,20 @@ fn exact(value: f64) -> String {
     }
 }
 
-fn list(items: impl IntoIterator<Item = impl Display>) -> String {
+/// A string that neither the JSON nor the page around it can mistake for its own.
+pub fn text(value: &str) -> String {
+    let mut quoted = String::from('"');
+    for symbol in value.chars() {
+        if symbol.is_control() || "\"\\<>&{}".contains(symbol) {
+            quoted += &format!("\\u{:04x}", u32::from(symbol));
+        } else {
+            quoted.push(symbol);
+        }
+    }
+    quoted + "\""
+}
+
+pub fn list(items: impl IntoIterator<Item = impl Display>) -> String {
     let items: Vec<String> = items.into_iter().map(|item| item.to_string()).collect();
     format!("[{}]", items.join(","))
 }

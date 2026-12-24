@@ -40,6 +40,7 @@
   let names = data.runs;
   let speeds = null; // The scale of their plot.
   let duration = 0;
+  let report = null; // Only a page that begins with one has it.
 
   // Marks and type on the drawings keep their size on the screen. --u is the length of
   // one pixel in the units of the drawing, also for the ruler beside it.
@@ -207,6 +208,7 @@
 
   function show(time, isPlaying) {
     runs.forEach((run) => run.show(time));
+    report?.show(time);
     const difference = differences(pair, time);
     setReading(find('[data-row="clearance"] .difference'), difference.clearance);
     setText(find('[data-row="applied"] .difference'), difference.applied);
@@ -251,7 +253,8 @@
     setText(find("#difference"), `${b} −\u00a0${a}`);
   }
 
-  function select(trackIndex, pairIndex) {
+  // Without a time the pair opens where every other one does.
+  function select(trackIndex, pairIndex, time) {
     track = data.tracks[trackIndex];
     pair = track.pairs[pairIndex];
     duration = endOf(pair);
@@ -286,7 +289,7 @@
     setText(find(".duration"), seconds(duration));
     timeline.max = duration;
     // This also stops a playback that still belongs to the last pair.
-    player.load(duration, openingTime(pair));
+    player.load(duration, time ?? openingTime(pair));
 
     const results = pair.map((drive, index) =>
       `${names[index].name}: ${drive.outcome} at ${seconds(drive.end)} s`);
@@ -309,8 +312,14 @@
     }));
   }
 
-  // The choice of track and delay. A page with one pair has none.
+  // The choice of track and delay. A page with one pair has none, and a report is one itself.
   function createSetup() {
+    if (data.report) {
+      const { seek, pause } = player;
+      const page = { data, marks: MARKS, find, findAll, stamp, setText, select, seek, pause };
+      report = createReport(page);
+      return;
+    }
     let [trackIndex, pairIndex] = data.first;
     const setup = find("#setup");
     if (data.baselines) {

@@ -1,0 +1,40 @@
+<template id="report">
+<div id="overview" role="main">
+  <header>
+    <h1>UnitLap <span>regression report</span></h1>
+    <p class="change">
+      <span class="key a"><svg viewBox="0 0 30 14" aria-hidden="true"><path class="trace a" d="M0 7H30"/><circle class="disk" cx="15" cy="7" r="5"/></svg><span class="name"></span></span> <small>baseline</small>
+      <span class="key b"><svg viewBox="0 0 30 14" aria-hidden="true"><path class="trace b" d="M0 7H30"/><circle class="disk" cx="15" cy="7" r="5"/></svg><span class="name"></span></span> <small>candidate</small>
+    </p>
+    <p class="setting"></p>
+  </header>
+  <fieldset id="categories"><legend class="spoken">Cases to highlight</legend></fieldset>
+  <p id="notes"></p>
+  <div id="matrix" role="grid" aria-label="Cases by track and steering delay. The arrow keys move between them.">
+    <div role="row"><div role="columnheader" class="corner">Delay <small>ms</small></div></div>
+  </div>
+  <p id="detail"></p>
+  <ul id="legend" aria-label="Legend">
+    <li><i class="sample"><i class="bar slower"></i></i> Candidate slower<span class="most"></span></li>
+    <li><i class="sample"><i class="bar closer"></i></i> Smaller minimum clearance<span class="most"></span></li>
+    <li><i class="sample"><i class="bar better"></i></i> Candidate better</li>
+    <li><i class="sample lost"><svg class="mark" viewBox="-6 -6 12 12"><path/></svg></i> Lost finish</li>
+    <li><i class="sample ends"><svg class="mark a" viewBox="-6 -6 12 12"><path/></svg><svg class="mark b" viewBox="-6 -6 12 12"><path/></svg></i> Baseline did not finish: the end of each run, × exit, − timeout, □ finish</li>
+  </ul>
+</div>
+</template>
+<template id="category"><label><input type="radio" name="category" autocomplete="off"><span class="choice"><b></b> <span class="name"></span> <small></small></span></label></template>
+<template id="track-row"><div role="row"><div role="rowheader"><span></span> <small></small></div></div></template>
+<template id="delay-head"><div role="columnheader"></div></template>
+<template id="case"><div role="gridcell"><button class="case" type="button" tabindex="-1"><span class="value"></span></button></div></template>
+<template id="opened-case">
+<div id="opened">
+  <button id="return" type="button">← Report</button>
+  <div><h2></h2> <p></p></div>
+  <div id="events" role="group" aria-label="Findings of this case"></div>
+</div>
+</template>
+<template id="event"><button type="button"><span></span> <b></b></button></template>
+
+<script>
+{{report_script}}</script>
