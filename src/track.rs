@@ -60,12 +60,13 @@ pub struct Pose {
 /// The first three are open courses: a 25 m straight, the turns and a 35 m straight,
 /// each tangent to the next. A drive finishes at the end of the second straight.
 /// [`Oval`](Self::Oval) is a closed circuit, and a drive finishes after one lap. The
-/// road is 4 m wide, and the vehicle, the speed of 11 m/s and all other rules are the
-/// same on every track.
+/// road is 4 m wide, and the vehicle, the speed of 11 m/s at the start and all other
+/// rules are the same on every track.
 ///
 /// [`simulate`](Self::simulate), [`compare`](Self::compare) and
 /// [`record`](Self::record) drive on the chosen track. The free functions with the
-/// same names drive on [`LeftCorner`](Self::LeftCorner).
+/// same names drive on [`LeftCorner`](Self::LeftCorner). All of these keep the speed
+/// constant, and [`drive`](Self::drive) lets the controller change it.
 ///
 /// ```
 /// use unitlap::{PurePursuit, Track};
