@@ -70,7 +70,7 @@ impl Course {
                 ],
                 is_closed: false,
                 frame: [-290, -125, 895, 160],
-                scale_bar: [-280, -95],
+                scale_bar: [-280, -85],
                 label_sides: [1.0, -1.0],
             },
             Track::Oval => Self {

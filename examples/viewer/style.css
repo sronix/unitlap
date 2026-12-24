@@ -68,12 +68,13 @@ input[type=range]::-moz-range-thumb { width: var(--thumb); height: 20px; border:
 /* Runs */
 #runs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px 44px }
 article { display: grid; gap: 8px }
-.heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 20px }
-.heading h2 { font-size: 17px; letter-spacing: -.1px; white-space: nowrap }
+/* The name is level with the first row of buttons, however many rows there are. */
+.heading { display: flex; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; justify-content: space-between; gap: 0 20px }
+.heading h2 { line-height: var(--target); font-size: 17px; letter-spacing: -.1px; white-space: nowrap }
 .heading h2 svg { width: 34px; height: 16px; margin-right: 6px; vertical-align: -3px }
 .heading h2 span { margin-left: 4px; font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--minor) }
 .jumps { display: flex; flex-wrap: wrap; gap: 0 16px }
-.jumps button { display: flex; align-items: center; gap: 5px; min-height: var(--target); padding: 0; border: 0; background: none; color: var(--minor); cursor: pointer }
+.jumps button { display: flex; align-items: center; gap: 8px; min-height: var(--target); padding: 0; border: 0; background: none; color: var(--minor); cursor: pointer }
 .jumps .mark { width: 14px; height: 14px; color: inherit }
 .jumps .lowest .mark, .jumps .checkpoint .mark { display: none }
 .jumps .checkpoint .label { width: 18px; height: 18px; border: 1.3px solid; border-radius: 50%; font-size: 12px; line-height: 16px; text-align: center }
@@ -86,12 +87,12 @@ article { display: grid; gap: 8px }
 
 .views { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 10px 18px; height: 216px }
 .views.wide { grid-template: minmax(0, 1fr) minmax(0, 1.6fr) / minmax(0, 1fr) }
-.view { position: relative; overflow: hidden }
-.view svg { --u: 1; position: absolute; inset: 0; width: 100%; height: 100% }
+.view { --u: 1; position: relative; overflow: hidden }
+.view svg { position: absolute; inset: 0; width: 100%; height: 100% }
 .framed { border: 1px solid var(--line) }
 .view text { font-size: 12px; fill: var(--ink); dominant-baseline: central; paint-order: stroke; stroke: var(--paper); stroke-width: 4; stroke-linejoin: round }
 .fixed { transform: scale(var(--u)) }
-.course path, .lines path, .scale path, .ruler path { fill: none; stroke: var(--ink) }
+.course path, .lines path, .scale path { fill: none; stroke: var(--ink) }
 .course .border { stroke-width: 40 }
 .course .road { stroke: var(--road); stroke-width: calc(40px - 2.2px * var(--u)) }
 .course .center { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 5; vector-effect: non-scaling-stroke }
@@ -107,12 +108,16 @@ article { display: grid; gap: 8px }
 .gate.passed circle { fill: var(--ink) }
 .gate.passed text { fill: var(--paper) }
 .close-up :is(.start, .finish) .label { display: none }
-.scale path, .ruler path { stroke-width: 1; vector-effect: non-scaling-stroke }
+.scale path { stroke-width: 1; vector-effect: non-scaling-stroke }
 .scale text { text-anchor: start }
 /* The ring lies inside the 0.9 m radius of the disk. */
 .b .view .disk { r: calc(9px - 1.1px * var(--u)); stroke-width: calc(2.2px * var(--u)) }
 .end path { fill: none; stroke: var(--ink); stroke-width: 2.2 }
-.held { position: absolute; right: 8px; bottom: 5px; padding: 0 4px; background: var(--paper); font-size: 12px }
+/* Both lie over the drawing, in opposite corners. The bar is 1 m or ten units long. */
+.ruler, .held { position: absolute; background: var(--paper); font-size: 12px; line-height: 20px; white-space: nowrap }
+.ruler { left: 0; bottom: 0; display: flex; align-items: center; gap: 6px; padding: 0 7px 0 8px }
+.ruler i { width: calc(10px / var(--u)); height: 5px; border: 1px solid var(--ink); border-top: 0 }
+.held { top: 0; right: 0; padding: 0 7px }
 .held:empty { display: none }
 
 /* Values */
@@ -222,6 +227,19 @@ tbody th { padding-left: 0; text-align: left; line-height: 1.2 }
   .rate { order: 2 }
   .buttons { order: 3; flex: 1 0 100% }
   .buttons button { flex: 1; padding: 0 4px }
-  thead td { width: 31% }
-  tbody th small { display: block }
+  thead td { width: 30% }
+  th, td { padding-left: 4px }
+  /* Room for three lines, which some states need. */
+  [data-row=state] :is(th, td) { height: 57px }
+}
+@media (max-width: 389px) {
+  table { font-size: 13px }
+  thead td { width: 29% }
+  #difference { width: 19%; white-space: normal }
+  [data-row=clearance] td { font-size: 20px }
+  [data-row=clearance] .difference { font-size: 13px }
+}
+@media (max-width: 359px) {
+  .rate span { display: none }
+  .rate select { margin-left: 0 }
 }

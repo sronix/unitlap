@@ -35,12 +35,12 @@
   let duration = 0;
 
   // Marks and type on the drawings keep their size on the screen. --u is the length of
-  // one pixel in the units of the drawing.
+  // one pixel in the units of the drawing, also for the ruler beside it.
   function fit(svg) {
     const { width, height } = svg.getBoundingClientRect();
     const box = svg.viewBox.baseVal;
     if (width && height) {
-      svg.style.setProperty("--u", Math.max(box.width / width, box.height / height));
+      svg.parentElement.style.setProperty("--u", Math.max(box.width / width, box.height / height));
     }
   }
   const sizes = new ResizeObserver((entries) => entries.forEach((entry) => fit(entry.target)));
@@ -75,7 +75,7 @@
     root.classList.add(own.slice(1));
     find("h2 b", root).textContent = names.name;
     find("#runs").append(root);
-    [plan, closeUp, find(".ruler", root)].forEach((svg) => sizes.observe(svg));
+    [plan, closeUp].forEach((svg) => sizes.observe(svg));
     // The plan has only the run's own path. The close-up has both.
     find(`.trace${other}`, plan).remove();
 
@@ -275,7 +275,9 @@
   data.runs.forEach(({ short }, index) => {
     findAll(`.key.${"ab"[index]} b`).forEach((name) => setText(name, short));
   });
-  setText(find("#difference"), `${data.runs[1].short} − ${data.runs[0].short}`);
+  // On a narrow screen this breaks before the minus sign and not inside a name.
+  const [a, b] = data.runs.map(({ short }) => short.replace(" ", "\u00a0"));
+  setText(find("#difference"), `${b} −\u00a0${a}`);
   createSetup();
   select(...data.first);
 
