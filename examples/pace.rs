@@ -42,11 +42,12 @@ fn distance_to_turn(observation: &Observation) -> f64 {
 fn drive(name: &str, pace: Pace) -> Result<String, Box<dyn Error>> {
     // The steering and its delay are the same for every strategy.
     let mut steering = PurePursuit::new(4.0)?;
-    let mut speeds = Vec::new();
+    let (mut slowest, mut fastest) = (f64::INFINITY, 0.0_f64);
     let mut into_turn = None;
     let run = Track::Oval.drive(
         |observation| {
-            speeds.push(observation.speed);
+            slowest = slowest.min(observation.speed);
+            fastest = fastest.max(observation.speed);
             if distance_to_turn(observation) == 0.0 {
                 into_turn.get_or_insert(observation.speed);
             }
@@ -55,8 +56,6 @@ fn drive(name: &str, pace: Pace) -> Result<String, Box<dyn Error>> {
         },
         100,
     )?;
-    let slowest = speeds.iter().copied().fold(f64::INFINITY, f64::min);
-    let fastest = speeds.iter().copied().fold(0.0, f64::max);
     Ok(format!(
         "{name}: {} at {:.3} s, minimum clearance {:.3} m\n  \
          {slowest:.1} to {fastest:.1} m/s, {:.1} m/s into the first turn",
