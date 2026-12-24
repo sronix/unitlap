@@ -8,6 +8,19 @@ use unitlap::{
     Side, Track,
 };
 
+/// `examples/compare_drives.rs` itself.
+#[expect(dead_code, reason = "main is not called")]
+mod example {
+    include!("../examples/compare_drives.rs");
+
+    pub fn right_corner() -> Result<String, Box<dyn Error>> {
+        let (baseline, candidate) = (PurePursuit::new(4.0)?, PurePursuit::new(3.0)?);
+        let track = Track::RightCorner;
+        let comparison = track.compare_drives(|| driver(baseline), || driver(candidate))?;
+        Ok(report(track, &comparison))
+    }
+}
+
 const DELAYS: usize = 21;
 
 fn pure_pursuit(lookahead: f64) -> PurePursuit {
@@ -313,4 +326,17 @@ fn a_request_that_is_not_finite_stops_the_comparison() {
             }
         }
     }
+}
+
+#[test]
+fn the_readme_shows_the_regression_test_and_the_measured_report() -> Result<(), Box<dyn Error>> {
+    let readme = include_str!("../README.md");
+    let test = include_str!("drive_regression.rs");
+    assert!(readme.contains(&format!("```rust test_harness\n{test}```\n")));
+    let report = example::right_corner()?;
+    assert!(
+        readme.contains(&format!("```text\n{report}```\n")),
+        "{report}"
+    );
+    Ok(())
 }

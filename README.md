@@ -32,6 +32,7 @@ cargo run --locked --example replay   # the last second before the exit
 cargo run --locked --example tracks   # the same comparison on every track
 cargo run --locked --example lap      # one timed lap of a closed circuit
 cargo run --locked --example pace     # laps that also accelerate and brake
+cargo run --locked --example compare_drives   # two such drivers on every track
 ```
 
 To step through the drives yourself, write the [comparison page](#compare-two-drives-in-a-browser)
@@ -195,6 +196,9 @@ that a closure shares between drives carries over.
 - **`lost_finishes()`** has the delays at which only the baseline finished, and
   **`gained_finishes()`** those at which only the candidate did, each with both
   results. Gains and faster times do not make up for a loss.
+- **`slower_finishes()`** and **`reduced_clearance()`** have the delays at which both
+  finished and the candidate took longer or came closer to the road edge. They are
+  explained [below](#catch-a-regression-with-changing-speed).
 - **`pairs()`** has both results at all 21 delays.
 - **Errors:** a curvature that is not a finite number stops the comparison. The
   error names the controller, the delay and the cause.
@@ -401,7 +405,99 @@ cargo run --locked --example viewer -- --pace > pace.html
   this simulation and not to a real car.
 
 `simulate`, `compare` and `record` work at constant speed only. To keep a drive with
-changing speed, use [`record_drive`](#record-a-drive-with-changing-speed).
+changing speed, use [`record_drive`](#record-a-drive-with-changing-speed). To compare two
+such controllers, use `compare_drives`.
+
+### Catch a regression with changing speed
+
+`Track::compare_drives` drives two of these controllers on one track at all 21 steering
+delays and returns the same `Comparison` as `compare`. Loop over `Track::ALL` to cover all
+four tracks. This is `tests/drive_regression.rs`, which `cargo test` runs. It allows no
+lost finish, and the two limits at the top are for you to choose:
+
+```rust test_harness
+use std::error::Error;
+
+use unitlap::{Controller, DriveCommand, Observation, PurePursuit, Track};
+
+/// How much worse a finish may be. No finish may be lost.
+const MAX_EXTRA_SECONDS: f64 = 0.05;
+const MAX_LOST_CLEARANCE: f64 = 0.10; // metres
+
+/// Speeds up to 11.5 m/s and holds it.
+fn driver(mut steering: PurePursuit) -> impl FnMut(&Observation) -> DriveCommand {
+    move |observation| {
+        let curvature = steering.step(observation).curvature;
+        DriveCommand::new(curvature, 5.0 * (11.5 - observation.speed))
+    }
+}
+
+#[test]
+fn the_candidate_is_not_worse_on_any_track() -> Result<(), Box<dyn Error>> {
+    let baseline = PurePursuit::new(3.0)?;
+    let candidate = PurePursuit::new(4.0)?;
+    let mut worse = Vec::new();
+    for &track in Track::ALL {
+        let comparison = track.compare_drives(|| driver(baseline), || driver(candidate))?;
+        for pair in comparison.lost_finishes() {
+            worse.push(format!("{track}, {pair}"));
+        }
+        for pair in comparison.slower_finishes() {
+            let (before, after) = (pair.baseline.seconds, pair.candidate.seconds);
+            if after - before > MAX_EXTRA_SECONDS {
+                let delay_ms = pair.delay_ms();
+                worse.push(format!(
+                    "{track}, {delay_ms} ms: finish at {after:.3} s, baseline {before:.3} s"
+                ));
+            }
+        }
+        for pair in comparison.reduced_clearance() {
+            let (before, after) = (pair.baseline.min_clearance, pair.candidate.min_clearance);
+            if before - after > MAX_LOST_CLEARANCE {
+                let delay_ms = pair.delay_ms();
+                worse.push(format!(
+                    "{track}, {delay_ms} ms: {after:.3} m clear, baseline {before:.3} m"
+                ));
+            }
+        }
+    }
+    assert!(worse.is_empty(), "regressions:\n{}", worse.join("\n"));
+    Ok(())
+}
+```
+
+To see it fail, swap `3.0` and `4.0` in that file and run
+`cargo test --locked --test drive_regression`. `cargo run --locked --example compare_drives`
+makes that change too, from 4 m to 3 m of lookahead. It prints each lost finish and, of the
+rest, the largest increase in time and the largest decrease in clearance on every track.
+This is the right corner:
+
+```text
+right corner: 3 lost, 16 slower, 8 closer to the edge, at 21 delays
+  lost at 160 ms: baseline finish at 7.079 s, candidate exit at 3.990 s
+  lost at 170 ms: baseline finish at 7.095 s, candidate exit at 3.688 s
+  lost at 180 ms: baseline finish at 7.112 s, candidate exit at 3.503 s
+  time at 150 ms: baseline 7.065 s, candidate 7.117 s
+  minimum clearance at 150 ms: baseline 0.360 m, candidate 0.095 m
+```
+
+- **Factories:** `compare_drives` takes two closures that each return a new controller, and
+  the two can be of different types. At each delay, from 0 ms up, it calls the baseline's,
+  drives, then calls the candidate's and drives. Create state inside the closure. State
+  from outside it carries over from drive to drive.
+- **`lost_finishes()`** depends on the outcome alone, so a faster candidate does not hide a
+  loss. On the oval, braking for the turns as in the pace example is 0.47 s faster than a
+  constant 11 m/s with 100 ms of delay, but it loses the finish with 190 ms.
+- **`slower_finishes()`** and **`reduced_clearance()`** compare `seconds`, in s, and
+  `min_clearance`, in m, but only where both finish. They use the unrounded values with no
+  tolerance. A tie is in neither list, and a pair can be in both. For a tolerance, filter
+  the pairs as the test does.
+- **Errors:** a curvature or an acceleration that is not a finite number stops the
+  comparison. The error names the controller, the delay and the cause but not the track.
+  Leaving the road and timing out are results.
+
+A faster lap can pass closer to the edge, so decide which of the two matters to you. The
+results hold for this simulation, these tracks and the sampled delays only.
 
 ## Record and replay a drive
 
