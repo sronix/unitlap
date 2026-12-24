@@ -13,6 +13,8 @@ use crate::track::{Pose, Track};
 /// run unless it should remember the previous run.
 ///
 /// ```
+/// use std::f64::consts::TAU;
+///
 /// use unitlap::{Command, Controller, Observation};
 ///
 /// /// Steers in proportion to the angle between the heading and the target.
@@ -23,6 +25,8 @@ use crate::track::{Pose, Track};
 ///         let pose = observation.pose;
 ///         let (x, y) = observation.target(4.0);
 ///         let error = (y - pose.y).atan2(x - pose.x) - pose.heading;
+///         // The heading keeps counting past half a turn and atan2 does not.
+///         let error = error - TAU * (error / TAU).round();
 ///         Command { curvature: 0.5 * error }
 ///     }
 /// }
