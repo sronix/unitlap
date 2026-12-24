@@ -207,35 +207,58 @@ fn finite(command: DriveCommand, seconds: f64) -> Result<DriveCommand, DriveErro
 ///
 /// Every value is worked out from the start of the tick, so nothing adds up from one
 /// position check to the next.
+///
+/// The stepping loop is generic and compiled in the crate that calls it. Without
+/// `#[inline]` the methods that it uses would stay calls, which slows down every drive.
 pub(crate) struct Ramp {
     start: f64,
+    end: f64,
     acceleration: f64,
+    samples_per_second: f64,
+    /// The distance between any two position checks if the speed stays the same.
+    steady_step: Option<f64>,
 }
 
 impl Ramp {
     /// Begins a tick at the speed `start` with a finite request.
-    pub fn new(start: f64, acceleration: f64) -> Self {
+    #[inline]
+    pub fn new(start: f64, acceleration: f64, samples_per_second: usize) -> Self {
+        let acceleration = acceleration.clamp(-MAX_BRAKING, MAX_ACCELERATION);
+        let end = limited(start + acceleration * (1.0 / CONTROLS_PER_SECOND as f64));
+        let samples_per_second = samples_per_second as f64;
         Self {
             start,
-            acceleration: acceleration.clamp(-MAX_BRAKING, MAX_ACCELERATION),
+            end,
+            acceleration,
+            samples_per_second,
+            steady_step: (start == end).then_some(start / samples_per_second),
         }
     }
 
     /// The speed at the end of the tick.
+    #[inline]
     pub fn end(&self) -> f64 {
-        limited(self.unlimited(1.0 / CONTROLS_PER_SECOND as f64))
+        self.end
     }
 
     /// The highest curvature that stays within the limits for the whole tick.
+    #[inline]
     pub fn max_curvature(&self) -> f64 {
-        let highest = self.start.max(self.end());
+        let highest = self.start.max(self.end);
         MAX_CURVATURE.min(MAX_LATERAL_ACCELERATION / highest.powi(2))
     }
 
     /// The distance covered between the position checks `sample` and `sample + 1` of
     /// the tick.
-    pub fn distance(&self, sample: usize, samples_per_second: usize) -> f64 {
-        let samples_per_second = samples_per_second as f64;
+    #[inline]
+    pub fn distance(&self, sample: usize) -> f64 {
+        self.steady_step
+            .unwrap_or_else(|| self.changing_step(sample))
+    }
+
+    /// The same for a tick in which the speed changes.
+    fn changing_step(&self, sample: usize) -> f64 {
+        let samples_per_second = self.samples_per_second;
         let unlimited = |sample| self.unlimited(sample as f64 / samples_per_second);
         let from = limited(unlimited(sample));
         let end = unlimited(sample + 1);

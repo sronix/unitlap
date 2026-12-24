@@ -257,7 +257,7 @@ pub(crate) fn run<E>(
     let mut progress = Progress::new(track);
     let mut pending = VecDeque::from(vec![0.0; delay_controls]);
     let mut curvature = 0.0;
-    let mut ramp = Ramp::new(speed, 0.0);
+    let mut ramp = Ramp::new(speed, 0.0, samples_per_second);
     let mut min_clearance = track.clearance(pose.x, pose.y);
     observer.sample(0, pose, min_clearance);
 
@@ -275,7 +275,7 @@ pub(crate) fn run<E>(
         if sample_in_tick == 0 {
             let seconds = sample as f64 / samples_per_second as f64;
             let requested = request(&track.observation(pose, speed), seconds)?;
-            ramp = Ramp::new(speed, requested.acceleration);
+            ramp = Ramp::new(speed, requested.acceleration, samples_per_second);
             speed = ramp.end();
             // The limit depends on the speed when the steering takes effect.
             pending.push_back(requested.curvature);
@@ -287,8 +287,7 @@ pub(crate) fn run<E>(
             let tick = sample / samples_per_control;
             observer.control(tick, requested.curvature, curvature);
         }
-        let distance = ramp.distance(sample_in_tick, samples_per_second);
-        pose = pose.advance(distance, curvature);
+        pose = pose.advance(ramp.distance(sample_in_tick), curvature);
 
         let seconds = (sample + 1) as f64 / samples_per_second as f64;
         let clearance = track.clearance(pose.x, pose.y);
