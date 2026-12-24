@@ -48,7 +48,8 @@ function moments(drive) {
     kind: "checkpoint", label: `${index + 1}`, spoken: `Checkpoint ${index + 1}`, time,
     value: `${seconds(time)} s`,
   }));
-  if (drive.lowest !== drive.end) {
+  // An exit is always the lowest clearance of its drive, and it has its own entry below.
+  if (drive.outcome !== "exit") {
     list.push({
       kind: "lowest", label: "Lowest", spoken: `Lowest clearance at ${seconds(drive.lowest)} s,`,
       time: drive.lowest, value: `${metres(drive.clearance[drive.lowest])} m`,

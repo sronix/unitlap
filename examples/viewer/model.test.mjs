@@ -72,6 +72,12 @@ test("the moments are the recorded ones", () => {
     ["checkpoint", 11, "0.011 s"], ["checkpoint", 30, "0.030 s"], ["lowest", 12, "1.000 m"],
     ["finish", 40, "0.040 s"],
   ]);
+  // A drive can also come closest to the edge just as it finishes or runs out of time.
+  for (const outcome of ["finish", "timeout"]) {
+    assert.deepEqual(listed({ ...finish, outcome, checkpoints: [], lowest: 40 }), [
+      ["lowest", 40, "1.028 m"], [outcome, 40, "0.040 s"],
+    ]);
+  }
 });
 
 test("numbers have a fixed form and never a negative zero", () => {
