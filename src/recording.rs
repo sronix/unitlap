@@ -2,9 +2,9 @@
 //! a log.
 
 use crate::controller::{Command, Controller, Observation};
-use crate::corner::Pose;
 use crate::log::{self, ReplayError};
 use crate::sim::{self, CONTROL_PERIOD_MS, Observer, Run, RunError, SAMPLES_PER_CONTROL};
+use crate::track::{Pose, Track};
 
 /// The vehicle at one position check.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -189,6 +189,7 @@ fn capture<E: From<RunError>>(
     let mut history = History::default();
     let run = sim::drive_observed(
         request,
+        Track::LeftCorner,
         speed,
         delay_controls,
         SAMPLES_PER_CONTROL,

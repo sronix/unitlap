@@ -172,7 +172,7 @@ fn the_failing_drive_is_sampled_from_the_start_through_the_exit() {
 
         // The clearance belongs to this position, not to the run so far.
         let pose = sample.pose;
-        let nearest = Observation { pose, speed: 11.0 }.target(0.0);
+        let nearest = Observation::new(pose, 11.0).target(0.0);
         let offset = (pose.x - nearest.0).hypot(pose.y - nearest.1);
         assert!((sample.clearance - (1.1 - offset)).abs() < 1e-9);
     }
