@@ -93,12 +93,14 @@ impl Drive {
     }
 }
 
+/// Name, short name and role of a run.
+pub type Label = [String; 3];
+
 pub struct Comparison {
-    /// Name, short name and role of the two runs.
-    pub runs: [[&'static str; 3]; 2],
+    pub runs: [Label; 2],
     /// The same for the first run of each pair, to choose from. Empty if it is always
     /// that of `runs`.
-    pub baselines: Vec<[&'static str; 3]>,
+    pub baselines: Vec<Label>,
     /// The delays to choose from, one for each pair of a track. Empty if there is
     /// only one pair.
     pub delays: Vec<usize>,
@@ -111,7 +113,7 @@ pub struct Comparison {
 
 impl Comparison {
     pub fn to_json(&self) -> String {
-        let label = |[name, short, role]: &[&str; 3]| {
+        let label = |[name, short, role]: &Label| {
             let [name, short, role] = [name, short, role].map(|part| text(part));
             format!(r#"{{"name":{name},"short":{short},"role":{role}}}"#)
         };

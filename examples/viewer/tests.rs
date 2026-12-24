@@ -582,12 +582,12 @@ fn damaged_logs_with_changing_speed_are_rejected() {
 #[test]
 fn the_pace_page_compares_the_strategies_of_the_example() {
     let comparison = paced().expect("valid runs");
-    let name = |[name, _, _]: [&'static str; 3]| name;
+    let name = |[name, _, _]: data::Label| name;
     assert_eq!(
-        comparison.runs.map(name),
+        comparison.runs.clone().map(name),
         ["hold 11 m/s", "brake for turns"]
     );
-    let baselines: Vec<_> = comparison.baselines.iter().copied().map(name).collect();
+    let baselines: Vec<_> = comparison.baselines.iter().cloned().map(name).collect();
     assert_eq!(baselines, ["hold 11 m/s", "never brake"]);
     assert_eq!(comparison.first, [0, 0]);
     let [(Track::Oval, pairs)] = &comparison.tracks[..] else {
@@ -598,7 +598,7 @@ fn the_pace_page_compares_the_strategies_of_the_example() {
     let json = comparison.to_json();
     let mut shown = json.split("{\"delay\":").skip(1);
     for (baseline, pair) in baselines.iter().zip(pairs) {
-        for (name, drive) in [*baseline, "brake for turns"].iter().zip(pair) {
+        for (name, drive) in [baseline.as_str(), "brake for turns"].iter().zip(pair) {
             let run = drive.run();
             assert_eq!(run.delay_ms, 100);
             let line = format!(

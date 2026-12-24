@@ -105,8 +105,7 @@ where
         tracks.push((track, pairs?));
         cases.push(classified(&comparison));
     }
-    // They last as long as the program, like the names in the other pages.
-    let label = |[name, short]: [String; 2], role| [&*name.leak(), &*short.leak(), role];
+    let label = |[name, short]: [String; 2], role: &str| [name, short, role.to_owned()];
     let [a, b] = names;
     Ok(Comparison {
         runs: [label(a, "baseline"), label(b, "candidate")],

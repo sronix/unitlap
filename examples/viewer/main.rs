@@ -99,7 +99,8 @@ fn built_in() -> Result<Comparison, String> {
         runs: [
             ["2 m lookahead", "2 m", "original"],
             ["4 m lookahead", "4 m", "revised"],
-        ],
+        ]
+        .map(|label| label.map(String::from)),
         baselines: Vec::new(),
         first: [
             position(Track::ALL.iter().position(|&track| track == FIRST_TRACK)),
@@ -131,7 +132,7 @@ mod pace {
 /// Braking for the turns, beside each of the strategies that do not.
 fn paced() -> Result<Comparison, String> {
     let [hold, brake, never] = pace::record().map_err(|error| error.to_string())?;
-    let label = |name: &'static str| [name, name.split(' ').next().unwrap_or(name), ""];
+    let label = |name: &str| [name, name.split(' ').next().unwrap_or(name), ""].map(String::from);
     let pair = |baseline| [Drive::Paced(baseline), Drive::Paced(brake.1.clone())];
     Ok(Comparison {
         runs: [label(hold.0), label(brake.0)],
@@ -189,7 +190,7 @@ fn pair(drives: [Drive; 2]) -> Result<Comparison, String> {
         ));
     }
     Ok(Comparison {
-        runs: [["Run A", "A", ""], ["Run B", "B", ""]],
+        runs: [["Run A", "A", ""], ["Run B", "B", ""]].map(|label| label.map(String::from)),
         baselines: Vec::new(),
         first: [0, 0],
         delays: Vec::new(),
