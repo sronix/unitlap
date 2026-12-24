@@ -4,7 +4,7 @@ UnitLap tests autonomous racing controllers in simulation. Here a controller
 finishes a corner with 150 ms of steering delay. Another 10 ms of delay sends it
 off the road.
 
-![Animated replay of two simulated drives through the same left turn at 11 m/s with 160 ms of steering delay. The original controller, with a 2 m lookahead, swings to the outside and exits at 4.329 s. The revised controller, with a 4 m lookahead, stays near the centerline and finishes at 7.600 s.](docs/corner-replay.svg)
+![Animated plan of a left turn beside a plot of clearance to the road edge over time, for two simulated drives at 11 m/s with 160 ms of steering delay. With a 2 m lookahead the clearance dips, recovers and then falls to zero, and the vehicle leaves the road at 4.329 s. With a 4 m lookahead it stays above 1 m until the finish at 7.600 s.](docs/corner-replay.svg)
 
 | Controller | Lookahead | Steering delay | Result |
 | --- | ---: | ---: | --- |
@@ -13,7 +13,8 @@ off the road.
 | Revised | 4 m | 160 ms | finishes at 7.600 s |
 
 All three drive at 11 m/s. The replay shows the two drives with 160 ms of delay,
-in real time and drawn from the simulation's own samples. Delays were tested in
+in real time and drawn from the simulation's own samples. The plot shows the
+distance from the vehicle to the road edge at each moment. Delays were tested in
 10 ms steps, so these results do not give the exact delay at which the original
 starts to fail. The simulation is [simplified](#reading-the-results) and says
 nothing about real vehicles.
@@ -54,8 +55,10 @@ across the centerline, and its next request to turn left arrives too late. The
 revised controller aims 4 m ahead, starts turning earlier and stays within 10 cm
 of the centerline.
 
-A drive ends as soon as the disk crosses the road edge, so in the replay the
-original stops right at the edge.
+On the plan the two lines are hard to tell apart until the end of the turn. The
+plot shows the difference earlier. The original's clearance first drops to 0.83 m
+and recovers, then falls to zero in about 0.6 s. A drive ends as soon as the disk
+crosses the road edge, so the original stops right there.
 
 ## Write a controller
 
