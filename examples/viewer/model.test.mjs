@@ -257,6 +257,24 @@ test("times stay whole and inside the drive", () => {
   assert.deepEqual(clock.now(), [1000, false]);
 });
 
+test("steps of 100 ms go both ways from any time and stop at the ends", () => {
+  const clock = player(7638, 4329);
+  const step = (change) => { clock.step(change); return clock.now(); };
+  assert.deepEqual([-100, 100].map(step), [[4229, false], [4329, false]]);
+  // The first and the last step can be shorter.
+  clock.seek(29);
+  assert.deepEqual([-100, -100, 100].map(step), [[0, false], [0, false], [100, false]]);
+  clock.seek(7600);
+  assert.deepEqual([100, 100, -100].map(step), [[7638, false], [7638, false], [7538, false]]);
+
+  clock.seek(4329);
+  clock.play();
+  clock.frame(0);
+  clock.frame(20.5);
+  assert.deepEqual(step(-100), [4249, false]);
+  assert.equal(clock.waiting.size, 0);
+});
+
 test("a change of speed neither jumps nor loses slow frames", () => {
   const clock = player(1000);
   clock.setRate(0.1);

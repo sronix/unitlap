@@ -283,8 +283,8 @@
 
   playButton.addEventListener("click", player.toggle);
   find("#restart").addEventListener("click", player.restart);
-  find("#back").addEventListener("click", () => player.step(-1));
-  find("#forward").addEventListener("click", () => player.step(1));
+  find("#back").addEventListener("click", () => player.step(-100));
+  find("#forward").addEventListener("click", () => player.step(100));
   const rate = find("#rate");
   rate.addEventListener("change", () => player.setRate(Number(rate.value)));
   timeline.addEventListener("input", () => player.seek(timeline.valueAsNumber));

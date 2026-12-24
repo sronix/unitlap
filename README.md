@@ -406,8 +406,8 @@ status is not 0. The shell has emptied the output file by then.
 
 - **Moving in time:** drag the timeline or a plot, or press an exit, finish, recorded
   checkpoint or lowest clearance to go exactly there. An exit is always the lowest
-  clearance of its drive, so it has one button for both. With the timeline focused, the
-  arrow keys move by 1 ms. Playback runs at full speed or slower.
+  clearance of its drive, so it has one button for both. Two buttons move by 100 ms, which
+  is 1.1 m at 11 m/s. With the timeline focused, the arrow keys move by 1 ms. Playback runs at full speed or slower.
 - **Times** are whole milliseconds, as recorded.
 - **Positions** are rounded to 1 mm, one every 10 ms and one at the end. The disk moves in a
   straight line between them.

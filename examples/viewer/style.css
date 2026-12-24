@@ -175,6 +175,8 @@ tbody th { padding-left: 0; text-align: left; line-height: 1.2 }
 .buttons button, select { min-height: var(--target); padding: 0 12px; border: 1px solid var(--ink); border-radius: 2px; background: var(--paper); cursor: pointer }
 .buttons button:hover, select:hover { background: var(--road) }
 #play { width: 84px; background: var(--ink); color: var(--paper); font-weight: 700 }
+/* The longest labels, in no more room than the row has at its narrowest. */
+#back, #forward { padding: 0 4px; white-space: nowrap }
 #play:hover { background: #45413a }
 .rate { white-space: nowrap }
 .rate select { width: 78px; margin-left: 6px; padding: 0 6px }
