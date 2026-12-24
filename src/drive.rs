@@ -162,8 +162,8 @@ impl Track {
     /// ```
     ///
     /// The result is a [`Run`] and nothing else. [`record_drive`](Self::record_drive)
-    /// also keeps the history. [`compare`](Self::compare) is for drives at constant
-    /// speed.
+    /// also keeps the history, and [`compare_drives`](Self::compare_drives) drives two
+    /// such controllers at every delay.
     ///
     /// # Errors
     ///

@@ -65,8 +65,9 @@ pub trait Controller {
 pub struct Observation {
     /// Current position and heading.
     pub pose: Pose,
-    /// Current speed in m/s. It changes only in [`Track::drive`] and
-    /// [`Track::record_drive`] and is constant in every other run.
+    /// Current speed in m/s. It changes only in [`Track::drive`],
+    /// [`Track::record_drive`] and [`Track::compare_drives`] and is constant in every
+    /// other run.
     pub speed: f64,
     /// The track that [`target`](Self::target) follows.
     track: Track,
