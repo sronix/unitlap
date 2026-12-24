@@ -30,6 +30,7 @@ cd unitlap
 cargo run --locked                    # compare the controllers
 cargo run --locked --example replay   # the last second before the exit
 cargo run --locked --example tracks   # the same comparison on every track
+cargo run --locked --example lap      # one timed lap of a closed circuit
 ```
 
 Then try a correction. This controller aims 2 m ahead like the original and damps
@@ -186,7 +187,7 @@ sampled delays. It says nothing about other courses or the delays in between.
 
 There are four built-in tracks. The first three are open courses with a 25 m
 straight before the turns and a 35 m straight after them. The oval is a closed
-circuit that finishes after one lap. The road is 4 m wide, and the
+circuit, described [below](#drive-a-timed-lap). The road is 4 m wide, and the
 vehicle, the speed of 11 m/s and the other rules are the same on all four.
 
 | Track | Turns (centerline radius) |
@@ -244,6 +245,49 @@ let pose = Pose { x: -10.0, y: 0.5, heading: 0.0 };
 let on_left_corner = Observation::new(pose, 11.0);
 let on_s_bend = Track::SBend.observation(pose, 11.0);
 ```
+
+## Drive a timed lap
+
+`Track::Oval` is a closed circuit, driven counterclockwise: two 20 m straights joined
+by two half circles with a 15 m centerline radius. A lap is about 134 m long. The
+drive starts halfway along the lower straight, and it finishes when the vehicle has
+passed three checkpoints in order and then crosses the start line again. Positions
+are in metres; the vehicle starts along +x, and +y is to its left.
+
+| Gate | Where | Center | Direction |
+| --- | --- | --- | --- |
+| Checkpoint 1 | halfway around the right turn | (0, 15) | +y |
+| Checkpoint 2 | halfway along the upper straight | (-25, 30) | -x |
+| Checkpoint 3 | halfway around the left turn | (-50, 15) | -y |
+| Finish | the start line | (-25, 0) | +x |
+
+`cargo run --locked --example lap` records a lap with the 4 m lookahead and 160 ms of
+steering delay, the delay at which the 2 m lookahead leaves the left corner. It
+replays the lap from its log, checks that both are equal and prints the times:
+
+```text
+checkpoint 1 at 3.054 s
+checkpoint 2 at 6.106 s
+checkpoint 3 at 9.159 s
+finish at 12.211 s, minimum clearance 1.003 m
+
+Replayed exactly from 9798 bytes
+```
+
+- **Gates:** each one runs across the road from edge to edge and counts only in the
+  driving direction and in its turn. Crossing it backwards, again or too early
+  changes nothing, and leaving the start is not a crossing.
+- **Times:** a gate counts at the first position check on the line or past it, and
+  there is a check every millisecond. The lap time is `run().seconds`, and
+  `checkpoint_times_ms()` on a recording has the three times before it.
+- **Exits:** a drive that leaves the road ends there without a lap time. Its recording
+  keeps the times of the checkpoints it reached. A gate does not count if the same
+  check finds the vehicle off the road.
+
+A drive is one lap by one vehicle from a flying start: it is at full speed from the
+first moment, and the speed never changes. The lap times therefore differ only by the
+path taken, which makes them a poor measure of a controller. Whether it stays on the
+road, and with how much clearance, says more.
 
 ## Record and replay a drive
 
