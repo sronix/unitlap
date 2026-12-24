@@ -180,10 +180,12 @@ impl Track {
 ///
 /// Returns an error if the bytes are not a complete log in version 5, if the track, the
 /// delay or either part of a request is not valid, or if the number of requests is not
-/// exactly what the drive uses. The size is checked before anything is allocated or
-/// simulated.
+/// exactly what the drive uses. Everything but that last point is checked before anything
+/// is allocated or simulated, so a request that is not finite is reported even if the
+/// drive would end before it.
 pub fn replay_drive(log: &[u8]) -> Result<DriveRecording, DriveReplayError> {
     let log = log::decode_drive(log)?;
+    drive::check(log.delay_ms, log.requests())?;
     let mut requests = log.requests();
     let recording = capture(
         |_| requests.next().ok_or(DriveReplayError::MissingRequests),

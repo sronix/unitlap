@@ -499,6 +499,35 @@ fn a_replay_uses_exactly_the_requests_in_the_log() {
     }
 }
 
+/// The drive would end after 49 requests, so a simulation alone never gets to these.
+#[test]
+fn every_request_is_checked_before_the_drive() {
+    let is_tick = |seconds: f64, tick: usize| seconds == tick as f64 / 100.0;
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        for tick in [48, 49, 60, 1499] {
+            let mut requests = vec![(2.5, 2.0); 1500];
+            requests[tick].1 = value;
+            assert!(matches!(
+                rejection(&log(1, 20, &requests)),
+                DriveReplayError::InvalidDrive(DriveError::InvalidAcceleration { acceleration, seconds })
+                    if acceleration.to_bits() == value.to_bits() && is_tick(seconds, tick)
+            ));
+            // The curvature comes first if both are invalid.
+            requests[tick].0 = value;
+            assert!(matches!(
+                rejection(&log(1, 20, &requests)),
+                DriveReplayError::InvalidDrive(DriveError::InvalidCurvature { curvature, seconds })
+                    if curvature.to_bits() == value.to_bits() && is_tick(seconds, tick)
+            ));
+            // The delay comes before both.
+            assert!(matches!(
+                rejection(&log(1, 25, &requests)),
+                DriveReplayError::InvalidDrive(DriveError::UnsupportedDelay { delay_ms: 25 })
+            ));
+        }
+    }
+}
+
 #[test]
 fn replay_errors_say_what_is_wrong() {
     let saved = saved();

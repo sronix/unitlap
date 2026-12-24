@@ -193,8 +193,7 @@ pub(crate) fn drive_observed<E: From<DriveError>>(
     delay_ms: usize,
     observer: &mut impl Observer,
 ) -> Result<Run, E> {
-    let delay_controls =
-        sim::delay_in_controls(delay_ms).map_err(|_| DriveError::UnsupportedDelay { delay_ms })?;
+    let delay_controls = delay_in_controls(delay_ms)?;
     sim::run(
         |observation, seconds| Ok(finite(request(observation)?, seconds)?),
         track,
@@ -203,6 +202,22 @@ pub(crate) fn drive_observed<E: From<DriveError>>(
         SAMPLES_PER_CONTROL,
         observer,
     )
+}
+
+/// Makes the checks of [`Track::drive`] on requests that are all known already.
+pub(crate) fn check(
+    delay_ms: usize,
+    requests: impl Iterator<Item = DriveCommand>,
+) -> Result<(), DriveError> {
+    delay_in_controls(delay_ms)?;
+    for (tick, request) in requests.enumerate() {
+        finite(request, tick as f64 / CONTROLS_PER_SECOND as f64)?;
+    }
+    Ok(())
+}
+
+fn delay_in_controls(delay_ms: usize) -> Result<usize, DriveError> {
+    sim::delay_in_controls(delay_ms).map_err(|_| DriveError::UnsupportedDelay { delay_ms })
 }
 
 /// Passes on a request made at `seconds` if both of its parts are finite.
