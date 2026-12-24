@@ -1,0 +1,224 @@
+:root {
+  --paper: #f7f4ed; --ink: #1d1b18; --minor: #5f594f; --line: #a39c8f; --road: #e6e0d4;
+  --original: #cf3a10; --revised: #1743b5;
+  --margin: 32px; --gutter: 38px; --thumb: 14px; --target: 34px;
+  color-scheme: light;
+}
+* { box-sizing: border-box }
+html { background: var(--paper); color: var(--ink); -webkit-text-size-adjust: 100%; text-size-adjust: 100% }
+body, input, button, select {
+  font: 14px/1.35 "Helvetica Neue", Helvetica, Arial, sans-serif; font-variant-numeric: tabular-nums; color: inherit;
+}
+body, h1, h2, p, fieldset { margin: 0; padding: 0; border: 0 }
+b { font-weight: 700 }
+small { font-size: 12px; font-weight: 400; color: var(--minor); white-space: nowrap }
+.spoken { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 3px }
+noscript { display: block; padding: var(--margin) }
+
+main { display: flex; flex-direction: column; gap: 22px; max-width: 1560px; margin: auto; padding: 18px var(--margin) }
+
+/* What sets the runs apart: color, line and disk. */
+.trace { fill: none; stroke-width: 2.2; stroke-linejoin: round; vector-effect: non-scaling-stroke }
+.trace.a, .a > .heading .trace { stroke: var(--original) }
+.trace.b, .b > .heading .trace { stroke: var(--revised); stroke-dasharray: 7 3 }
+.a .disk { fill: var(--original) }
+.b .disk { fill: var(--paper); stroke: var(--revised); stroke-width: 2.2 }
+.mark { fill: var(--paper); stroke: currentColor; stroke-width: 2 }
+.mark.a, .a .mark { color: var(--original) }
+.mark.b, .b .mark { color: var(--revised) }
+.key { white-space: nowrap }
+.key svg { width: 30px; height: 14px; margin-right: 6px; vertical-align: -2px }
+
+/* Header */
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 40px; padding-bottom: 14px; border-bottom: 1.5px solid var(--ink) }
+h1 { font-size: 23px; line-height: 1; letter-spacing: -.6px }
+#setup { flex: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 40px }
+#course-name { font-size: 15px }
+#tracks { display: flex; flex-wrap: wrap; gap: 0 22px }
+#tracks label { position: relative; display: flex; align-items: center; min-height: var(--target); cursor: pointer }
+#tracks input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer }
+#tracks span { padding: 3px 0; border-bottom: 2.5px solid transparent; color: var(--minor) }
+#tracks input:hover + span { border-color: var(--line) }
+#tracks input:checked + span { border-color: var(--ink); color: var(--ink) }
+#tracks input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 3px }
+.delay { display: grid; grid-template-columns: 118px 300px; column-gap: 20px; align-items: center }
+.delay p { grid-row: 1 / 4 }
+.delay p b { display: block; font-size: 20px; line-height: 1.15 }
+.delay input { height: 24px }
+.strip { position: relative; height: 13px }
+.strip .key { position: absolute; right: calc(100% + 14px); top: -2px; font-size: 12px; line-height: 16px }
+.strip .key b { font-weight: 400 }
+.strip .marks { position: absolute; inset: 0 }
+.strip .mark { position: absolute; top: 1px; width: 11px; height: 11px; margin-left: -5.5px }
+.strip .finish { fill: currentColor; transform: scale(.6) }
+
+/* Sliders. The middle of the thumb is on the same scale as what is drawn beside it. */
+input[type=range] {
+  -webkit-appearance: none; appearance: none; display: block; background: none; cursor: pointer;
+  width: calc(100% + var(--thumb)); height: var(--target); margin: 0 calc(var(--thumb) / -2);
+}
+input[type=range]::-webkit-slider-runnable-track { height: 2px; background: var(--ink) }
+input[type=range]::-moz-range-track { height: 2px; background: var(--ink) }
+input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; width: var(--thumb); height: 20px; margin-top: -9px; border: 0; border-radius: 2px; background: var(--ink);
+}
+input[type=range]::-moz-range-thumb { width: var(--thumb); height: 20px; border: 0; border-radius: 2px; background: var(--ink) }
+
+/* Runs */
+#runs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px 44px }
+article { display: grid; gap: 8px }
+.heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 20px }
+.heading h2 { font-size: 17px; letter-spacing: -.1px; white-space: nowrap }
+.heading h2 svg { width: 34px; height: 16px; margin-right: 6px; vertical-align: -3px }
+.heading h2 span { margin-left: 4px; font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--minor) }
+.jumps { display: flex; flex-wrap: wrap; gap: 0 16px }
+.jumps button { display: flex; align-items: center; gap: 5px; min-height: var(--target); padding: 0; border: 0; background: none; color: var(--minor); cursor: pointer }
+.jumps .mark { width: 14px; height: 14px; color: inherit }
+.jumps .lowest .mark, .jumps .checkpoint .mark { display: none }
+.jumps .checkpoint .label { width: 18px; height: 18px; border: 1.3px solid; border-radius: 50%; font-size: 12px; line-height: 16px; text-align: center }
+.jumps b { font-weight: 500; text-decoration: underline dotted 1px; text-underline-offset: 4px }
+.jumps button:hover b { text-decoration-thickness: 2px }
+.jumps .passed { color: var(--ink) }
+.jumps .passed b { text-decoration-style: solid }
+.jumps .passed.checkpoint .label { background: var(--ink); border-color: var(--ink); color: var(--paper) }
+.jumps [aria-current] b { background: var(--ink); box-shadow: 0 0 0 3px var(--ink); color: var(--paper); text-decoration: none }
+
+.views { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 10px 18px; height: 216px }
+.views.wide { grid-template: minmax(0, 1fr) minmax(0, 1.6fr) / minmax(0, 1fr) }
+.view { position: relative; overflow: hidden }
+.view svg { --u: 1; position: absolute; inset: 0; width: 100%; height: 100% }
+.framed { border: 1px solid var(--line) }
+.view text { font-size: 12px; fill: var(--ink); dominant-baseline: central; paint-order: stroke; stroke: var(--paper); stroke-width: 4; stroke-linejoin: round }
+.fixed { transform: scale(var(--u)) }
+.course path, .lines path, .scale path, .ruler path { fill: none; stroke: var(--ink) }
+.course .border { stroke-width: 40 }
+.course .road { stroke: var(--road); stroke-width: calc(40px - 2.2px * var(--u)) }
+.course .center { stroke: var(--line); stroke-width: 1; stroke-dasharray: 2 5; vector-effect: non-scaling-stroke }
+.lines .across { stroke-width: 2.5; vector-effect: non-scaling-stroke }
+.lines .checks { display: none; stroke-width: 5; stroke-dasharray: 5 }
+.finish .checks { display: inline }
+.finish .across { display: none }
+.lines circle { display: none; fill: var(--paper); stroke: var(--ink); stroke-width: 1.3 }
+.gate circle { display: inline }
+.gate text { stroke: none }
+.gate .across { stroke-width: 1.5; stroke-dasharray: 3 3 }
+.gate.passed .across { stroke-width: 2.5; stroke-dasharray: none }
+.gate.passed circle { fill: var(--ink) }
+.gate.passed text { fill: var(--paper) }
+.close-up :is(.start, .finish) .label { display: none }
+.scale path, .ruler path { stroke-width: 1; vector-effect: non-scaling-stroke }
+.scale text { text-anchor: start }
+/* The ring lies inside the 0.9 m radius of the disk. */
+.b .view .disk { r: calc(9px - 1.1px * var(--u)); stroke-width: calc(2.2px * var(--u)) }
+.end path { fill: none; stroke: var(--ink); stroke-width: 2.2 }
+.held { position: absolute; right: 8px; bottom: 5px; padding: 0 4px; background: var(--paper); font-size: 12px }
+.held:empty { display: none }
+
+/* Values */
+table { width: 100%; table-layout: fixed; border-collapse: collapse }
+caption { padding-bottom: 4px; text-align: left; font-size: 17px; letter-spacing: -.1px }
+th, td { padding: 4px 0 4px 8px; border-bottom: 1px solid var(--line); text-align: right; font-weight: 400; vertical-align: baseline }
+thead th, thead td { border-color: var(--ink); white-space: nowrap }
+thead td { width: 38% }
+#difference { width: 18%; font-size: 12px }
+tbody th { padding-left: 0; text-align: left; line-height: 1.2 }
+[data-row=state] :is(th, td) { height: 41px; font-size: 12px; line-height: 16px; vertical-align: top }
+[data-row=clearance] td { font-size: 22px; line-height: 1.1; font-weight: 700; letter-spacing: -.4px }
+[data-row=clearance] .a { color: var(--original) }
+[data-row=clearance] .b { color: var(--revised) }
+[data-row=clearance] .difference { font-size: 15px; font-weight: 400; letter-spacing: 0 }
+
+/* Chart */
+#chart { display: flex; flex-direction: column }
+#plots { flex: 1; display: flex; flex-direction: column; margin: 0 calc(var(--thumb) / 2) 0 var(--gutter); cursor: ew-resize; touch-action: pan-y; user-select: none; -webkit-user-select: none }
+#plots h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; margin: 0 0 3px calc(-1 * var(--gutter)); font-size: 14px }
+#plots h2 small { white-space: normal }
+.legend { display: flex; gap: 18px; margin-left: auto; font-weight: 400 }
+.legend b { font-weight: 400 }
+.plot { position: relative }
+.plot.clearance { flex: 1; min-height: 60px; margin-bottom: 7px }
+.plot.steering { height: 50px }
+.plot > svg, .moving { position: absolute; inset: 0; width: 100%; height: 100% }
+.moving { will-change: transform }
+.plot .trace { stroke-width: 2 }
+.plot .hair { stroke: var(--line); stroke-width: .75; vector-effect: non-scaling-stroke }
+.plot .edge { stroke: var(--ink); stroke-width: 1.5; vector-effect: non-scaling-stroke }
+.plot .off-road { top: 95.24%; height: 4.76% }
+.off-road path { stroke: var(--ink); stroke-width: .7 }
+.scale-label, .edge-label { position: absolute; font-size: 12px; line-height: 14px; color: var(--minor); white-space: nowrap }
+.scale-label { right: calc(100% + 8px); margin-top: -7px }
+.edge-label { left: 4px; bottom: calc(4.76% + 3px) }
+.moving > * { position: absolute }
+.moving .mark { width: 14px; height: 14px; margin: -7px }
+.cursor { top: 0; bottom: 0; width: 1.5px; margin-left: -.75px; background: var(--ink) }
+.dot { width: 10px; height: 10px; margin: -5px; border: 2px solid var(--original); border-radius: 50%; background: var(--original) }
+.dot.b { border-color: var(--revised); background: var(--paper) }
+#axis { position: relative; height: 17px; margin: 3px calc(var(--thumb) / 2) 0 var(--gutter); font-size: 12px; line-height: 14px; color: var(--minor) }
+#axis::before { content: "s"; position: absolute; right: calc(100% + 8px) }
+#axis span { position: absolute; transform: translateX(-50%) }
+
+/* Transport */
+#transport { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px }
+#timeline { flex: none; width: calc(100% - var(--gutter) + var(--thumb) / 2); margin: 0 0 0 calc(var(--gutter) - var(--thumb) / 2) }
+.clock { min-width: 168px; white-space: nowrap; color: var(--minor) }
+.clock b { display: inline-block; min-width: 3.1em; font-size: 28px; line-height: 1; letter-spacing: -.6px; color: var(--ink) }
+.buttons { display: flex; gap: 8px }
+.buttons button, select { min-height: var(--target); padding: 0 12px; border: 1px solid var(--ink); border-radius: 2px; background: var(--paper); cursor: pointer }
+.buttons button:hover, select:hover { background: var(--road) }
+#play { width: 84px; background: var(--ink); color: var(--paper); font-weight: 700 }
+#play:hover { background: #45413a }
+.rate { white-space: nowrap }
+.rate select { width: 78px; margin-left: 6px; padding: 0 6px }
+
+@media (pointer: coarse) {
+  :root { --target: 44px }
+  .jumps button { min-width: 44px }
+  /* Smaller type makes phones zoom in on a focused field. */
+  select { font-size: 16px }
+  .delay input { height: 44px }
+}
+
+/* Both runs side by side. Their rows are shared, so the plans have the same scale. */
+@media (min-width: 720px) {
+  #runs { grid-template: auto minmax(0, 1fr) / repeat(2, minmax(0, 1fr)); gap: 6px 44px; min-height: 0 }
+  article { grid-row: 1 / 3; grid-template-rows: subgrid; min-height: 0 }
+}
+
+/* Everything in one window. */
+@media (min-width: 1180px) {
+  main {
+    display: grid;
+    grid-template: "header header" auto "runs runs" minmax(0, 1.35fr) "chart values" minmax(0, 1fr) "transport values" auto / minmax(0, 1fr) 410px;
+    gap: 12px 44px; height: 100vh; height: 100dvh; min-height: 640px; max-height: 1080px;
+  }
+  header { grid-area: header }
+  #runs { grid-area: runs }
+  .views { height: auto; min-height: 0 }
+  .views.wide { grid-template-rows: minmax(0, 1fr) minmax(0, 1.2fr) }
+  #values { grid-area: values }
+  #chart { grid-area: chart; min-height: 0 }
+  #transport { grid-area: transport }
+}
+
+@media (max-width: 1179px) {
+  :root { --margin: 16px }
+  html { scroll-padding-bottom: 170px }
+  main { padding-bottom: 0 }
+  #setup { flex-basis: 100% }
+  .delay { flex: 1 1 340px; grid-template-columns: 112px minmax(0, 1fr); padding-right: calc(var(--thumb) / 2) }
+  .plot.clearance { flex: none; height: 180px }
+  .plot.steering { height: 70px }
+  #transport { margin: 0 -16px; padding: 4px 16px 12px; border-top: 1.5px solid var(--ink); background: var(--paper) }
+}
+@media (max-width: 1179px) and (min-height: 560px) {
+  #transport { position: sticky; bottom: 0; z-index: 1 }
+}
+@media (max-width: 480px) {
+  .clock { order: 1 }
+  .rate { order: 2 }
+  .buttons { order: 3; flex: 1 0 100% }
+  .buttons button { flex: 1; padding: 0 4px }
+  thead td { width: 31% }
+  tbody th small { display: block }
+}
