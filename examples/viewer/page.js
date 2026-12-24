@@ -286,17 +286,9 @@
     if (document.hidden) player.pause();
   });
 
-  // The plots share the time axis of the timeline and can be clicked and dragged like
-  // it. A press alone does nothing, because it may be the start of a vertical scroll.
-  const scrub = (event) => {
-    const { left, width } = plots.getBoundingClientRect();
-    player.seek(((event.clientX - left) / width) * duration);
-  };
-  plots.addEventListener("pointerdown", (event) => {
-    if (!event.button) plots.setPointerCapture(event.pointerId);
-  });
-  plots.addEventListener("click", scrub);
-  plots.addEventListener("pointermove", (event) => {
-    if (plots.hasPointerCapture(event.pointerId)) scrub(event);
-  });
+  // Both plots share the time axis of the timeline and can be dragged like it. Their
+  // titles, scales and margins do nothing.
+  for (const area of findAll(".plot .moving")) {
+    seekOn(area, (part) => player.seek(part * duration));
+  }
 }

@@ -8,7 +8,7 @@ import vm from "node:vm";
 const names = [
   "endOf", "openingTime", "positionAt", "clearanceAt", "steeringAt", "stateAt", "moments", "metres",
   "seconds", "curvature", "differences", "drivenPath", "clearancePath", "steeringPath", "axisTimes",
-  "createPlayer",
+  "seekOn", "createPlayer",
 ];
 const source = readFileSync(new URL("model.js", import.meta.url), "utf8");
 const model = vm.runInThisContext(`(() => {${source}\nreturn { ${names.join(", ")} }; })()`);
@@ -114,6 +114,43 @@ test("the time axis fits short and long drives", () => {
   assert.deepEqual(model.axisTimes(450), [0, 200, 400]);
   assert.deepEqual(model.axisTimes(2966), [0, 500, 1000, 1500, 2000, 2500]);
   assert.deepEqual(model.axisTimes(4000), [0, 1000, 2000, 3000, 4000]);
+});
+
+test("a plot is sought by click and by drag, and only inside it", () => {
+  const listeners = {};
+  let captured = null;
+  const area = {
+    addEventListener: (type, listener) => { listeners[type] = listener; },
+    getBoundingClientRect: () => ({ left: 100, width: 400 }),
+    setPointerCapture: (id) => { captured = id; },
+    hasPointerCapture: (id) => captured === id,
+  };
+  const sought = [];
+  model.seekOn(area, (part) => sought.push(part));
+  const send = (type, clientX, button = 0) => listeners[type]({ clientX, button, pointerId: 7 });
+
+  send("pointermove", 200);
+  send("pointerdown", 200, 2);
+  send("pointermove", 200);
+  send("pointerdown", 200);
+  assert.deepEqual(sought, []);
+  // A drag goes on outside the plot and stays at its ends.
+  for (const x of [300, 600, 0]) send("pointermove", x);
+  captured = null;
+  send("pointermove", 300);
+  send("click", 200);
+  assert.deepEqual(sought, [0.5, 1, 0, 0.25]);
+});
+
+test("titles and scales are not part of what can be dragged", () => {
+  const page = readFileSync(new URL("page.html", import.meta.url), "utf8");
+  const layers = page.match(/<div class="moving">.*?<\/div>/gs);
+  assert.equal(layers.length, 2);
+  // Nothing in these layers but the marks and the cursor.
+  for (const layer of layers) {
+    assert.equal(layer.replace(/<[^>]*>/g, "").trim(), "");
+    assert.doesNotMatch(layer, /label|<h2|legend/);
+  }
 });
 
 // A player whose frames come only when the test asks for them.

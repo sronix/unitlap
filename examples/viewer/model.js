@@ -109,6 +109,22 @@ function axisTimes(duration) {
   return Array.from({ length: Math.floor(duration / step) + 1 }, (_, index) => index * step);
 }
 
+// Calls seek with a part of the time axis, from 0 to 1, when the area is clicked or
+// dragged. A press alone does nothing, because it may be the start of a vertical scroll.
+function seekOn(area, seek) {
+  const seekTo = (event) => {
+    const { left, width } = area.getBoundingClientRect();
+    seek(Math.min(Math.max((event.clientX - left) / width, 0), 1));
+  };
+  area.addEventListener("pointerdown", (event) => {
+    if (!event.button) area.setPointerCapture(event.pointerId);
+  });
+  area.addEventListener("pointermove", (event) => {
+    if (area.hasPointerCapture(event.pointerId)) seekTo(event);
+  });
+  area.addEventListener("click", seekTo);
+}
+
 // The one clock of the page. It calls show(time, isPlaying) after every change.
 function createPlayer(show, requestFrame, cancelFrame) {
   let duration = 0;
