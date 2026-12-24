@@ -33,3 +33,21 @@ fn braking_for_the_turns_beats_a_constant_speed_and_never_braking_fails() {
     assert!(brake.seconds < hold.seconds - 0.4, "{brake:?}, {hold:?}");
     assert_eq!(never.outcome, unitlap::Outcome::Exit);
 }
+
+/// The strategy that gains 0.47 s with 100 ms of delay is not safe at every other one.
+#[test]
+fn a_faster_lap_does_not_hide_a_lost_finish() -> Result<(), Box<dyn Error>> {
+    let [(_, hold), (_, brake), _] = STRATEGIES;
+    let fresh = |pace| controller(pace).expect("valid lookahead");
+    let comparison = Track::Oval.compare_drives(|| fresh(hold), || fresh(brake))?;
+
+    let at_100 = comparison.pairs()[10];
+    assert!(at_100.candidate.seconds < at_100.baseline.seconds - 0.4);
+    let lost: Vec<_> = comparison
+        .lost_finishes()
+        .map(|pair| pair.delay_ms())
+        .collect();
+    assert_eq!(lost, [190]);
+    assert_eq!(comparison.slower_finishes().count(), 0);
+    Ok(())
+}

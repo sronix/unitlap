@@ -31,6 +31,8 @@
 //! well, so that it can earn a better time. [`Track::record_drive`] also keeps every
 //! speed and request in a [`DriveRecording`], which has its own log and
 //! [`replay_drive`]. [`compare`] does not take such controllers.
+//! [`Track::compare_drives`] does, and [`Comparison`] also lists the finishes that are
+//! slower or closer to the road edge than the baseline's.
 
 #![warn(missing_docs)]
 
@@ -49,7 +51,7 @@ mod sim;
 pub mod study;
 mod track;
 
-pub use comparison::{CompareError, Comparison, Pair, Side, compare};
+pub use comparison::{CompareDrivesError, CompareError, Comparison, Pair, Side, compare};
 pub use controller::{Command, Controller, InvalidLookahead, Observation, PurePursuit};
 pub use drive::{DriveCommand, DriveError};
 pub use drive_recording::{DriveRecording, replay_drive};
