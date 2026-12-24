@@ -114,6 +114,14 @@ fn the_findings_of_the_example_overlap() {
         ["lost", "slower", "closer"].map(|finding| count(&cases, finding)),
         [9, 68, 30]
     );
+    let readme = include_str!("../../../README.md");
+    for row in [
+        "Lost finishes | 9",
+        "Slower finishes | 68",
+        "Reduced clearance | 30",
+    ] {
+        assert!(readme.contains(&format!("| {row} |")), "{row}");
+    }
     let both = cases.iter().filter(|case| case.findings.len() == 2);
     assert_eq!(both.count(), 30);
 
