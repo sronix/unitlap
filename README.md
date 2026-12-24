@@ -758,16 +758,16 @@ but they are not a pass either.
 - **Choosing a case:** press it to replay both drives side by side, with the controls described
   above. The Tab key reaches one case, and the arrow keys, Home and End move to the others. Any case
   can be opened, also one outside the highlighted list. **← Report** goes back to the same case and
-  list and stops the playback. The Back button of the browser leaves the page instead.
+  list, scrolled into view, and stops the playback. The Back button of the browser leaves the page
+  instead.
 - **Where it opens:** at the moment of the highlighted list. If all cases are shown, or the case is
   not in that list, it opens at the earliest of its own findings. A case without one opens at the
   first exit, or at the start if there is none. The replay has a button for each finding of the
   case. The moments are measured times. They do not say where the drives began to differ or why.
 - **Differences** are candidate minus baseline and exist only if both finished. The line above the
-  cases names the numbers in them and their unit. Time is in whole
-  milliseconds. Clearance is the difference of the two minimum clearances, which the drives can
-  reach at different times. The difference column of the replay is something else: it compares both
-  drives at the moment shown.
+  cases names the numbers in them and their unit. Time is in whole milliseconds. Clearance is the
+  difference of the two minimum clearances, which the drives can reach at different times. The
+  difference column of the replay is something else: it compares both drives at the moment shown.
 - **Rounding:** lists and differences come from the unrounded results. A clearance difference is
   then rounded to 1 mm, so it can be 1 mm off from the difference of the two rounded minima beside
   it. Under 1 mm it keeps its digits, and in the overview it reads `<1` with its sign, never 0.

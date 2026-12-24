@@ -5,9 +5,9 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 
-const names = ["FINDINGS", "isListed", "eventsOf", "openingEvent", "describe", "valueOf", "notesOn", "scaleOf", "describeScale", "placeAfter"];
-const [model, script] = ["model.js", "report.js"].map((name) =>
-  readFileSync(new URL(name, import.meta.url), "utf8"));
+const names = ["FINDINGS", "isListed", "eventsOf", "openingEvent", "describe", "valueOf", "notesOn", "scaleOf", "describeScale", "placeAfter", "reach"];
+const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
+const [model, script, style] = ["model.js", "report.js", "report.css"].map(read);
 const report = vm.runInThisContext(`(() => {${model}\n${script}\nreturn { ${names.join(", ")} }; })()`);
 
 // A drive with its lowest clearance, in mm, at the given time.
@@ -122,8 +122,7 @@ test("the scale does not call its largest differences better or worse", () => {
 });
 
 test("the shortest bar is as long as the legend and the README say, with room inside", () => {
-  const read = (name) => readFileSync(new URL(name, import.meta.url), "utf8");
-  const [, least] = read("report.css").match(/--least: (\d+)px/);
+  const [, least] = style.match(/--least: (\d+)px/);
   assert.ok(least - 2 >= 4, "a border of 1 px on both sides");
   assert.ok(report.describeScale({ time: 1, clearance: 0 }).includes(`No bar is under ${least} px`));
   assert.ok(read("../../README.md").includes(`at least ${least} px long`));
@@ -138,4 +137,39 @@ test("the arrow keys follow the layout and stop at its edges", () => {
   assert.deepEqual([after([0, 0], "ArrowLeft"), after([3, 20], "ArrowDown")], [[0, 0], [3, 20]]);
   assert.deepEqual([after([2, 5], "Home"), after([2, 5], "End")], [[2, 0], [2, 20]]);
   for (const key of ["Enter", " ", "Tab", "a"]) assert.equal(after([1, 5], key), null);
+});
+
+test("a case is focused first and then scrolled to, no farther than it takes", () => {
+  const calls = [];
+  report.reach({
+    focus: (options) => calls.push(["focus", options]),
+    scrollIntoView: (options) => calls.push(["scroll", options]),
+  });
+  assert.equal(JSON.stringify(calls), '[["focus",{"preventScroll":true}],["scroll",{"block":"nearest"}]]');
+});
+
+test("long numbers have room in the narrowest window of each layout", () => {
+  // Helvetica and Arial at 12 px: a digit, a sign and a point.
+  const width = (text) => [...text].reduce((sum, letter) => sum + (letter === "." ? 3.4 : /\d/.test(letter) ? 6.7 : 7.1), 0);
+  const numbers = [6042, -1100, 187, -926].map((value) =>
+    report.valueOf("slower", { findings: ["slower"], time: value }, [finish, finish]));
+  numbers.push(report.valueOf("lost", lost, [finish, timeout]));
+  assert.deepEqual(numbers, ["+6042", "−1100", "+187", "−926", "15.000"]);
+
+  // Columns of delays, beside the names of the tracks and inside margins of 16 px, with a
+  // scrollbar and one line between two columns.
+  const [, wide, names] = style.match(/@media \(min-width: (\d+)px\) \{\n  html[^]*?104px\)\) \/ (\d+)px/).map(Number);
+  const column = (wide - 15 - 2 * 16 - names) / 21 - 1;
+  for (const text of numbers) assert.ok(column - width(text) >= 4, `${text}: ${column}`);
+
+  // Four columns of tracks on a screen of 320 px. The bars get what the numbers leave.
+  const [, delays] = style.match(/30px\) \/ (\d+)px/).map(Number);
+  const [, gap] = style.match(/--room: calc\(var\(--chars\) \* 1ch \+ (\d+)px\)/).map(Number);
+  const cell = (320 - 2 * 16 - delays) / 4 - 1;
+  for (const text of numbers.slice(0, 4)) {
+    const room = text.length * 6.67 + gap;
+    assert.ok(room - 3 >= width(text), text);
+    assert.ok(cell - room >= 15, text);
+  }
+  assert.ok(cell - width("15.000") >= 4);
 });

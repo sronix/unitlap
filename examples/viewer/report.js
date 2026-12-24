@@ -121,6 +121,13 @@ function placeAfter([track, delay], key, [tracks, delays], isUpright) {
   return [within(track + byTrack, tracks), within(delay + byDelay, delays)];
 }
 
+// Focuses a case and scrolls only as far as it takes to show all of it, below the headings
+// that stay in sight.
+function reach(button) {
+  button.focus({ preventScroll: true });
+  button.scrollIntoView({ block: "nearest" });
+}
+
 // Puts the report before the replay and shows one of them at a time. It leaves the drawing
 // and the clock to the page, which gives it what it needs for that.
 function createReport({ data, marks, find, findAll, stamp, setText, select, seek, pause }) {
@@ -190,7 +197,7 @@ function createReport({ data, marks, find, findAll, stamp, setText, select, seek
       const next = placeAfter(place, event.key, size, isUpright);
       if (!next) return;
       event.preventDefault();
-      buttonAt(next).focus();
+      reach(buttonAt(next));
     });
     return { cell, button };
   }
@@ -233,6 +240,7 @@ function createReport({ data, marks, find, findAll, stamp, setText, select, seek
     const { cue, action, kind } = FINDINGS[category] ?? ALL;
     setText(find("#cue", overview), cue);
     setText(find("#action", overview), action);
+    let longest = 1;
     rows.forEach(({ count, buttons }, track) => {
       const listed = cases[track].filter(({ findings }) =>
         (category === "all" ? findings.length : findings.includes(category)));
@@ -240,9 +248,12 @@ function createReport({ data, marks, find, findAll, stamp, setText, select, seek
       buttons.forEach((button, delay) => {
         const place = [track, delay];
         button.classList.toggle("other", !isListed(category, caseAt(place)));
-        setText(find(".value", button), valueOf(category, caseAt(place), pairAt(place)));
+        const value = valueOf(category, caseAt(place), pairAt(place));
+        setText(find(".value", button), value);
+        longest = Math.max(longest, value.length);
       });
     });
+    matrix.style.setProperty("--chars", longest);
     settle();
   }
 
@@ -292,9 +303,17 @@ function createReport({ data, marks, find, findAll, stamp, setText, select, seek
     pause();
     replay.hidden = true;
     overview.hidden = false;
+    // The window may have another size than before, so the case can be anywhere by now.
     window.scrollTo(0, scrolled);
-    buttonAt(current).focus({ preventScroll: true });
+    reach(buttonAt(current));
   });
+  const keepInSight = () => {
+    const { activeElement } = document;
+    if (matrix.contains(activeElement)) activeElement.scrollIntoView({ block: "nearest" });
+  };
+  new ResizeObserver(keepInSight).observe(matrix);
+  // On a phone the bars of the browser come and go while scrolling, which must not undo it.
+  if (window.matchMedia("(pointer: fine)").matches) window.addEventListener("resize", keepInSight);
 
   replay.hidden = true;
   replay.before(overview);
