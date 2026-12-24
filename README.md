@@ -132,7 +132,7 @@ not finite and greater than zero. For the full interface, run
 at 11 m/s. A finish is lost when the baseline finishes and the candidate leaves
 the road or times out. This is `tests/regression.rs`, which `cargo test` runs:
 
-```rust
+```rust test_harness
 use std::error::Error;
 
 use unitlap::{PurePursuit, compare};
