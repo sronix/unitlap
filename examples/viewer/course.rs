@@ -83,7 +83,7 @@ impl Course {
                 ],
                 is_closed: true,
                 frame: [-535, -335, 570, 370],
-                scale_bar: [-300, -150],
+                scale_bar: [-300, -105],
                 label_sides: [1.0, 1.0],
             },
             _ => unimplemented!("no plan for the {track}"),
@@ -242,6 +242,31 @@ mod tests {
                 assert!(past(time - 1) < 1e-9, "{track}, {}", line.label);
                 assert!(past(time) > -1e-9, "{track}, {}", line.label);
             }
+        }
+    }
+
+    /// Marks and type keep their size on the screen, so they need more of a small plan.
+    #[test]
+    fn the_scale_of_the_oval_fits_between_its_labels() {
+        let course = Course::of(Track::Oval);
+        let [_, _, width, height] = course.frame.map(f64::from);
+        let bar = f64::from(course.scale_bar[1]);
+        // Pixels of a plan on a 320 px wide screen, beside the close-up on a 720 px wide
+        // one, in the lowest single window, and in a tall one.
+        for (across, down) in [
+            (147.0, 216.0),
+            (166.0, 216.0),
+            (282.0, 118.0),
+            (400.0, 240.0),
+        ] {
+            let pixel = f64::max(width / across, height / down);
+            // The sizes from page.js, page.html and style.css, with the outline of the
+            // text: the circle of the second checkpoint, `10 m` and `Start and finish`.
+            let circle = -300.0 + 20.0 + (15.0 + 9.0 + 0.65) * pixel;
+            let text = [bar - (9.0 + 8.0) * pixel, bar - (9.0 - 8.0) * pixel];
+            let start = -20.0 - (9.0 + 3.0 + 8.0) * pixel;
+            assert!(circle < text[0], "{across} px: {circle} {text:?}");
+            assert!(text[1] < bar && bar + pixel < start, "{across} px: {start}");
         }
     }
 

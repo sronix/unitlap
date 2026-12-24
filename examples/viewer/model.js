@@ -3,6 +3,8 @@
 // What the page shows at a given time, without touching the document. Nothing is
 // simulated here: every value is looked up in the measurements. Times are whole
 // milliseconds and lengths whole millimetres. Clearances under one have more digits.
+// Speeds and accelerations are in mm/s and mm/s². Only drives on a page with changing
+// speed have them.
 
 const TICK_MS = 10;
 
@@ -36,8 +38,17 @@ function steeringAt(drive, time) {
   return { requested: drive.requested[index], applied: drive.applied[index] };
 }
 
+// The speed at this moment.
+const speedAt = (drive, time) => drive.speeds[Math.min(time, drive.end)];
+
+// The change of speed over the millisecond that begins now. None follows the end of a
+// drive, so the last one also counts there.
+const accelerationAt = (drive, time) => drive.accelerations[Math.min(time, drive.end - 1)];
+
 function stateAt(drive, time) {
-  if (time < drive.end) return "driving";
+  if (time < drive.end) {
+    return drive.states ? drive.states.findLast(([from]) => from <= time)[1] : "driving";
+  }
   const ended = `${drive.outcome} at ${seconds(drive.end)}\u00a0s`;
   return time === drive.end ? ended : `${ended}, held`;
 }
@@ -83,10 +94,22 @@ function curvature(value) {
   return signed(value < 0 && text !== "0.000" ? `−${text}` : text);
 }
 
+// One speed, or the lowest and the highest of a drive that can change it.
+function speedRange({ speed, range }) {
+  if (speed !== null) return `${speed} m/s`;
+  const [slowest, fastest] = range.map((value) => (value / 1000).toFixed(1));
+  return slowest === fastest ? `${slowest} m/s` : `${slowest} to ${fastest} m/s`;
+}
+
+const hasEnded = (pair, time) => pair.some((drive) => time > drive.end);
+
+const speedDifference = (pair, time) => (hasEnded(pair, time) ? "–"
+  : signed(metres(speedAt(pair[1], time) - speedAt(pair[0], time))));
+
 // Second run minus first. A held value belongs to another time, so then there is none.
 // Most clearances are whole millimetres, and then their difference is no finer.
 function differences(pair, time) {
-  if (pair.some((drive) => time > drive.end)) return { clearance: ["–", ""], applied: "–" };
+  if (hasEnded(pair, time)) return { clearance: ["–", ""], applied: "–" };
   const [a, b] = pair;
   const clearances = pair.map((drive) => clearanceAt(drive, time));
   const change = clearances[1] - clearances[0];
@@ -115,6 +138,54 @@ function steeringPath(drive) {
     if (tick && value !== drive.applied[tick - 1]) path += `H${tick * TICK_MS}V${height(value)}`;
   });
   return `${path}H${drive.end}`;
+}
+
+// The highest curvature with a label. Only slower drives can turn more tightly than the
+// first one, up to 0.25 1/m.
+const steeringScale = (pair) =>
+  (pair.some(({ applied }) => applied.some((value) => Math.abs(value) > 0.115)) ? 0.25 : 0.1);
+
+// Every measured speed, in milliseconds and mm/s.
+const speedPath = (drive) =>
+  "M" + drive.speeds.map((speed, time) => `${time} ${-speed}`).join("L");
+
+// The part of the speeds that both drives use, in whole steps of 5 m/s, in the units of
+// the path. Below it is room for the braking of each run.
+function speedScale(pair) {
+  const step = 5000;
+  const low = Math.floor(Math.min(...pair.map(({ range }) => range[0])) / step) * step;
+  const fastest = Math.max(...pair.map(({ range }) => range[1]));
+  const high = Math.max(Math.ceil(fastest / step) * step, low + step);
+  const size = high - low;
+  const between = size > 3 * step ? 2 * step : step;
+  return {
+    labels: Array.from({ length: size / between + 1 }, (_, index) => low + index * between),
+    top: -high - 0.1 * size,
+    height: 1.6 * size,
+    rows: [0.2, 0.4].map((part) => part * size - low),
+    tick: 0.08 * size,
+  };
+}
+
+// A line for each time that a drive brakes, with a mark where it begins. The mark also
+// shows braking too short to have a visible length.
+const brakingPath = (drive, row, tick) => drive.braking
+  .map(([from, to]) => `M${from} ${row - tick}V${row + tick}M${from} ${row}H${to}`).join("");
+
+// The same on the plan, where it follows the driven path.
+const brakedPath = (drive) => drive.braking.map(([from, to]) => {
+  const [first, last] = [Math.floor(from / TICK_MS), Math.ceil(to / TICK_MS)];
+  const points = drive.x.slice(first, last + 1).map((x, index) => [x, drive.y[first + index]]);
+  return `M${points.map((point) => planPoint(point).join(" ")).join("L")}`;
+}).join("");
+
+// Where one of the runs next begins to brake, or did before. After the last one comes the
+// first again.
+function brakingStart(pair, time, isForward) {
+  const starts = pair.flatMap(({ braking }) => braking.map(([from]) => from)).sort((a, b) => a - b);
+  return isForward
+    ? starts.find((start) => start > time) ?? starts[0]
+    : starts.findLast((start) => start < time) ?? starts.at(-1);
 }
 
 // Where the time axis has labels: every second, or closer together in short drives.

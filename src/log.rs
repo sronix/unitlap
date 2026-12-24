@@ -1,20 +1,24 @@
-//! The bytes of a saved drive. [`Recording::to_log`](crate::Recording::to_log)
-//! documents the layout.
+//! The bytes of saved drives. [`Recording::to_log`](crate::Recording::to_log) and
+//! [`DriveRecording::to_log`](crate::DriveRecording::to_log) document the two layouts.
 
 use std::error::Error;
 use std::fmt;
 
+use crate::drive::{DriveCommand, DriveError};
 use crate::sim::{MAX_CONTROLS, RunError, SUPPORTED_SPEEDS};
 use crate::track::Track;
 
 const MAGIC: &[u8; 8] = b"unitlap\0";
 
-/// The format version of a drive on `track`.
+/// The format version of every drive with changing speed. Its header names the track.
+const DRIVE_VERSION: u16 = 5;
+
+/// The format version of a drive at constant speed on `track`.
 ///
 /// It covers the layout and what a log leaves out: the track, the start, the
 /// timing and the vehicle model. Saved logs depend on these numbers, so none may
 /// get another meaning. A new track, or a change to anything they stand for, needs
-/// a new number.
+/// a new number, which must also differ from [`DRIVE_VERSION`].
 fn version(track: Track) -> u16 {
     match track {
         Track::LeftCorner => 1,
@@ -24,7 +28,17 @@ fn version(track: Track) -> u16 {
     }
 }
 
-/// Why a log cannot be replayed.
+/// The number of `track` in a log of [`DRIVE_VERSION`]. A new track needs a new one.
+fn track_number(track: Track) -> u16 {
+    match track {
+        Track::LeftCorner => 1,
+        Track::RightCorner => 2,
+        Track::SBend => 3,
+        Track::Oval => 4,
+    }
+}
+
+/// Why [`replay`](crate::replay) rejects a log.
 #[derive(Clone, Copy, Debug)]
 pub enum ReplayError {
     /// The bytes do not begin like a log.
@@ -113,8 +127,127 @@ impl fmt::Display for ReplayError {
 
 impl Error for ReplayError {}
 
-/// A log whose size, version and speed have been checked. The delay and the
-/// requests are checked by the simulation.
+/// Why [`replay_drive`](crate::replay_drive) rejects a log.
+#[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
+pub enum DriveReplayError {
+    /// The bytes do not begin like a log.
+    NotALog,
+    /// The log has another format version than 5. Versions 1 to 4 are drives at
+    /// constant speed, which [`replay`](crate::replay) reads.
+    UnsupportedVersion {
+        /// The version in the log.
+        version: u16,
+    },
+    /// The log names a track that this crate does not have.
+    UnsupportedTrack {
+        /// The track number in the log.
+        number: u16,
+    },
+    /// The log ends before all its content.
+    Truncated,
+    /// The log continues after its last request.
+    TrailingBytes {
+        /// How many bytes follow.
+        count: usize,
+    },
+    /// The header declares more requests than the longest drive of 15 s can use.
+    /// The log itself may hold fewer.
+    TooManyRequests {
+        /// The declared number of requests.
+        count: usize,
+    },
+    /// The requests ran out before the drive ended.
+    MissingRequests,
+    /// The drive ended before it used all requests.
+    UnusedRequests {
+        /// How many requests are left over.
+        count: usize,
+    },
+    /// The steering delay is not supported or a request is not a finite number.
+    InvalidDrive(DriveError),
+}
+
+impl From<DriveError> for DriveReplayError {
+    fn from(error: DriveError) -> Self {
+        Self::InvalidDrive(error)
+    }
+}
+
+impl fmt::Display for DriveReplayError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (request, value, seconds) = match *self {
+            Self::NotALog => return ReplayError::NotALog.fmt(f),
+            Self::UnsupportedVersion { version } => {
+                write!(f, "unsupported log version {version}: expected 5")?;
+                if Track::ALL
+                    .iter()
+                    .any(|&track| self::version(track) == version)
+                {
+                    f.write_str(", and this is a drive at constant speed")?;
+                }
+                return Ok(());
+            }
+            Self::UnsupportedTrack { number } => {
+                return write!(f, "unknown track {number}: expected 1, 2, 3 or 4");
+            }
+            Self::Truncated => return ReplayError::Truncated.fmt(f),
+            Self::TrailingBytes { count } => return ReplayError::TrailingBytes { count }.fmt(f),
+            Self::TooManyRequests { count } => {
+                return ReplayError::TooManyRequests { count }.fmt(f);
+            }
+            Self::MissingRequests => return ReplayError::MissingRequests.fmt(f),
+            Self::UnusedRequests { count } => return ReplayError::UnusedRequests { count }.fmt(f),
+            Self::InvalidDrive(error @ DriveError::UnsupportedDelay { .. }) => return error.fmt(f),
+            Self::InvalidDrive(DriveError::InvalidCurvature { curvature, seconds }) => {
+                ("a curvature", curvature, seconds)
+            }
+            Self::InvalidDrive(DriveError::InvalidAcceleration {
+                acceleration,
+                seconds,
+            }) => ("an acceleration", acceleration, seconds),
+        };
+        write!(
+            f,
+            "the log requests {request} of {value} at {seconds:.2} s: expected a finite number"
+        )
+    }
+}
+
+impl Error for DriveReplayError {}
+
+/// A log of either layout with the wrong size or beginning.
+pub enum Malformed {
+    NotALog,
+    Truncated,
+    TrailingBytes { count: usize },
+    TooManyRequests { count: usize },
+}
+
+impl From<Malformed> for ReplayError {
+    fn from(error: Malformed) -> Self {
+        match error {
+            Malformed::NotALog => Self::NotALog,
+            Malformed::Truncated => Self::Truncated,
+            Malformed::TrailingBytes { count } => Self::TrailingBytes { count },
+            Malformed::TooManyRequests { count } => Self::TooManyRequests { count },
+        }
+    }
+}
+
+impl From<Malformed> for DriveReplayError {
+    fn from(error: Malformed) -> Self {
+        match error {
+            Malformed::NotALog => Self::NotALog,
+            Malformed::Truncated => Self::Truncated,
+            Malformed::TrailingBytes { count } => Self::TrailingBytes { count },
+            Malformed::TooManyRequests { count } => Self::TooManyRequests { count },
+        }
+    }
+}
+
+/// A log at constant speed whose size, version and speed have been checked. The delay
+/// and the requests are checked by the simulation.
 pub struct Log<'a> {
     pub track: Track,
     pub speed: f64,
@@ -146,8 +279,7 @@ pub fn encode(
 }
 
 pub fn decode(bytes: &[u8]) -> Result<Log<'_>, ReplayError> {
-    let mut rest = bytes.strip_prefix(MAGIC).ok_or(ReplayError::NotALog)?;
-    let saved = u16::from_le_bytes(take(&mut rest)?);
+    let (saved, mut rest) = begin(bytes)?;
     let track = Track::ALL.iter().find(|&&track| version(track) == saved);
     let &track = track.ok_or(ReplayError::UnsupportedVersion { version: saved })?;
     let delay_ms = u16::from_le_bytes(take(&mut rest)?).into();
@@ -155,26 +287,92 @@ pub fn decode(bytes: &[u8]) -> Result<Log<'_>, ReplayError> {
     if !SUPPORTED_SPEEDS.contains(&speed) {
         return Err(ReplayError::UnsupportedSpeed { speed });
     }
+    Ok(Log {
+        track,
+        speed,
+        delay_ms,
+        requests: entries(rest)?,
+    })
+}
+
+/// The same for a log at changing speed.
+pub struct DriveLog<'a> {
+    pub track: Track,
+    pub delay_ms: usize,
+    requests: &'a [[u8; 16]],
+}
+
+impl DriveLog<'_> {
+    pub fn requests(&self) -> impl Iterator<Item = DriveCommand> {
+        self.requests.iter().map(|request| {
+            let (numbers, _) = request.as_chunks();
+            let [curvature, acceleration] = [0, 1].map(|part| f64::from_le_bytes(numbers[part]));
+            DriveCommand::new(curvature, acceleration)
+        })
+    }
+}
+
+pub fn encode_drive(
+    track: Track,
+    delay_ms: usize,
+    requests: impl ExactSizeIterator<Item = DriveCommand>,
+) -> Vec<u8> {
+    // Both fit, as in `encode`.
+    let header = [
+        DRIVE_VERSION,
+        track_number(track),
+        delay_ms as u16,
+        requests.len() as u16,
+    ];
+    let mut log = Vec::from(MAGIC);
+    log.extend(header.into_iter().flat_map(u16::to_le_bytes));
+    for request in requests {
+        log.extend(request.curvature.to_le_bytes());
+        log.extend(request.acceleration.to_le_bytes());
+    }
+    log
+}
+
+pub fn decode_drive(bytes: &[u8]) -> Result<DriveLog<'_>, DriveReplayError> {
+    let (version, mut rest) = begin(bytes)?;
+    if version != DRIVE_VERSION {
+        return Err(DriveReplayError::UnsupportedVersion { version });
+    }
+    let number = u16::from_le_bytes(take(&mut rest)?);
+    let mut tracks = Track::ALL.iter();
+    let track = tracks.find(|&&track| track_number(track) == number);
+    let &track = track.ok_or(DriveReplayError::UnsupportedTrack { number })?;
+    Ok(DriveLog {
+        track,
+        delay_ms: u16::from_le_bytes(take(&mut rest)?).into(),
+        requests: entries(rest)?,
+    })
+}
+
+/// The version of a log and what follows it.
+fn begin(bytes: &[u8]) -> Result<(u16, &[u8]), Malformed> {
+    let mut rest = bytes.strip_prefix(MAGIC).ok_or(Malformed::NotALog)?;
+    let version = u16::from_le_bytes(take(&mut rest)?);
+    Ok((version, rest))
+}
+
+/// Reads the number of requests and exactly that many of `N` bytes each.
+fn entries<const N: usize>(mut rest: &[u8]) -> Result<&[[u8; N]], Malformed> {
     let count = u16::from_le_bytes(take(&mut rest)?).into();
     if count > MAX_CONTROLS {
-        return Err(ReplayError::TooManyRequests { count });
+        return Err(Malformed::TooManyRequests { count });
     }
     let (available, _) = rest.as_chunks();
-    let requests = available.get(..count).ok_or(ReplayError::Truncated)?;
+    let requests = available.get(..count).ok_or(Malformed::Truncated)?;
     match rest.len() - size_of_val(requests) {
-        0 => Ok(Log {
-            track,
-            speed,
-            delay_ms,
-            requests,
-        }),
-        count => Err(ReplayError::TrailingBytes { count }),
+        0 => Ok(requests),
+        count => Err(Malformed::TrailingBytes { count }),
     }
 }
 
 /// Splits the next `N` bytes off the front.
-fn take<const N: usize>(rest: &mut &[u8]) -> Result<[u8; N], ReplayError> {
-    let (head, tail) = rest.split_first_chunk().ok_or(ReplayError::Truncated)?;
+fn take<const N: usize>(rest: &mut &[u8]) -> Result<[u8; N], Malformed> {
+    let (head, tail) = rest.split_first_chunk().ok_or(Malformed::Truncated)?;
     *rest = tail;
     Ok(*head)
 }

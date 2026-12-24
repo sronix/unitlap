@@ -27,6 +27,11 @@ main { display: flex; flex-direction: column; gap: 22px; max-width: 1560px; marg
 .mark { fill: var(--paper); stroke: currentColor; stroke-width: 2 }
 .mark.a, .a .mark { color: var(--original) }
 .mark.b, .b .mark { color: var(--revised) }
+/* A wide band below the path of a run while it brakes, and a line below its speed. */
+.braked { fill: none; stroke-width: 7; stroke-linejoin: round; vector-effect: non-scaling-stroke; opacity: .35 }
+.braking { fill: none; stroke-width: 2.5; vector-effect: non-scaling-stroke }
+:is(.braked, .braking).a { stroke: var(--original) }
+:is(.braked, .braking).b { stroke: var(--revised) }
 .key { white-space: nowrap }
 .key svg { width: 30px; height: 14px; margin-right: 6px; vertical-align: -2px }
 
@@ -162,9 +167,23 @@ tbody th { padding-left: 0; text-align: left; line-height: 1.2 }
 .cursor { top: 0; bottom: 0; width: 1.5px; margin-left: -.75px; background: var(--ink) }
 .dot { width: 10px; height: 10px; margin: -5px; border: 2px solid var(--original); border-radius: 50%; background: var(--original) }
 .dot.b { border-color: var(--revised); background: var(--paper) }
+.speed-panel { flex: 1 1 29px; display: flex; flex-direction: column }
+.title, .title div { display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px }
+.title { margin: 0 0 3px calc(-1 * var(--gutter)) }
+#plots .title h2 { flex: 1; margin: 0; white-space: nowrap }
+.title button { min-height: 26px; padding: 0; border: 0; background: none; font-size: 13px; text-decoration: underline dotted 1px; text-underline-offset: 4px; cursor: pointer }
+.title button:hover { text-decoration-thickness: 2px }
+.title button:disabled { color: var(--minor); text-decoration: none; cursor: default }
+.plot.speed { flex: 1; min-height: 52px; margin-bottom: 7px }
 #axis { position: relative; height: 17px; margin: 3px calc(var(--thumb) / 2) 0 var(--gutter); font-size: 12px; line-height: 14px; color: var(--minor) }
 #axis::before { content: "s"; position: absolute; right: calc(100% + 8px) }
 #axis span { position: absolute; transform: translateX(-50%) }
+
+/* A page with changing speed also has a third plot, one more row and longer names. */
+.paced .heading h2 { white-space: normal }
+.paced .heading h2 span { display: inline-block }
+.paced #setup { justify-content: flex-start; gap: 0 22px }
+.paced #difference { white-space: normal }
 
 /* Transport */
 #transport { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px }
@@ -184,6 +203,7 @@ tbody th { padding-left: 0; text-align: left; line-height: 1.2 }
 @media (pointer: coarse) {
   :root { --target: 44px }
   .jumps button { min-width: 44px }
+  .title button { min-height: 44px }
   /* Smaller type makes phones zoom in on a focused field. */
   select { font-size: 16px }
   .delay input { height: 44px }
@@ -204,6 +224,9 @@ tbody th { padding-left: 0; text-align: left; line-height: 1.2 }
   }
   header { grid-area: header }
   #runs { grid-area: runs }
+  .paced { grid-template-rows: auto minmax(0, 1.1fr) minmax(min-content, 1fr) auto }
+  .paced .plot.clearance { min-height: 48px }
+  .paced .plot.steering { height: 40px }
   .views { height: auto; min-height: 0 }
   .views.wide { grid-template-rows: minmax(0, 1fr) minmax(0, 1.2fr) }
   #values { grid-area: values }
@@ -219,6 +242,7 @@ tbody th { padding-left: 0; text-align: left; line-height: 1.2 }
   .delay { flex: 1 1 340px; grid-template-columns: 112px minmax(0, 1fr); padding-right: calc(var(--thumb) / 2) }
   .plot.clearance { flex: none; height: 180px }
   .plot.steering { height: 70px }
+  .plot.speed { flex: none; height: 130px }
   #transport { margin: 0 -16px; padding: 4px 16px 12px; border-top: 1.5px solid var(--ink); background: var(--paper) }
 }
 @media (max-width: 1179px) and (min-height: 560px) {
@@ -240,6 +264,7 @@ tbody th { padding-left: 0; text-align: left; line-height: 1.2 }
   #difference { width: 19%; white-space: normal }
   [data-row=clearance] td { font-size: 20px }
   [data-row=clearance] .difference { font-size: 13px }
+  .paced thead .key svg { width: 18px; margin-right: 4px }
 }
 @media (max-width: 359px) {
   .rate span { display: none }

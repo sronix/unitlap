@@ -8,7 +8,8 @@ import vm from "node:vm";
 const names = [
   "endOf", "openingTime", "positionAt", "clearanceAt", "steeringAt", "stateAt", "moments", "metres",
   "reading", "seconds", "curvature", "differences", "drivenPath", "clearancePath", "steeringPath", "axisTimes",
-  "seekOn", "createPlayer",
+  "seekOn", "createPlayer", "speedAt", "accelerationAt", "speedRange", "speedDifference", "steeringScale",
+  "speedPath", "speedScale", "brakingPath", "brakedPath", "brakingStart",
 ];
 const source = readFileSync(new URL("model.js", import.meta.url), "utf8");
 const model = vm.runInThisContext(`(() => {${source}\nreturn { ${names.join(", ")} }; })()`);
@@ -28,6 +29,19 @@ const finish = {
   requested: [0, 0.05, 0.05, 0.1], applied: [0, 0.05, 0.05, 0.1],
 };
 const pair = [exit, finish];
+
+// Brakes from 11 m/s to a stop within the millisecond at 12 ms, and moves off at 20 ms.
+// The numbers are not to scale.
+const paced = {
+  ...exit, speed: null, range: [0, 11000],
+  speeds: Array.from({ length: 24 }, (_, time) => (time <= 12 ? 11000 - 900 * time : time <= 20 ? 0 : 4 * (time - 20))),
+  accelerations: Array.from({ length: 23 }, (_, time) => (time < 12 ? -7000 : time === 12 ? -3000 : time < 20 ? 0 : 4000)),
+  states: [[0, "braking"], [13, "at rest"], [20, "accelerating"]], braking: [[0, 13]],
+};
+const steady = {
+  ...finish, range: [9500, 9500], speeds: Array(41).fill(9500), accelerations: Array(40).fill(0),
+  states: [[0, "steady"]], braking: [],
+};
 
 test("positions move between ticks and stop at the end", () => {
   const { positionAt } = model;
@@ -167,12 +181,88 @@ test("a plot is sought by click and by drag, and only inside it", () => {
 test("titles and scales are not part of what can be dragged", () => {
   const page = readFileSync(new URL("page.html", import.meta.url), "utf8");
   const layers = page.match(/<div class="moving">.*?<\/div>/gs);
-  assert.equal(layers.length, 2);
+  assert.equal(layers.length, 3);
   // Nothing in these layers but the marks and the cursor.
   for (const layer of layers) {
     assert.equal(layer.replace(/<[^>]*>/g, "").trim(), "");
     assert.doesNotMatch(layer, /label|<h2|legend/);
   }
+});
+
+test("speeds belong to a moment and accelerations to the millisecond after it", () => {
+  const at = (drive, time) => [model.speedAt(drive, time), model.accelerationAt(drive, time)];
+  assert.deepEqual([0, 12, 13, 19, 20, 21].map((time) => at(paced, time)),
+    [[11000, -7000], [200, -3000], [0, 0], [0, 0], [0, 4000], [4, 4000]]);
+  // The last sample has a speed, but no millisecond follows it. Both are held later.
+  assert.deepEqual([22, 23, 40].map((time) => at(paced, time)), [[8, 4000], [12, 4000], [12, 4000]]);
+  assert.deepEqual(at(steady, 99), [9500, 0]);
+});
+
+test("the state says what the vehicle does and not what was requested", () => {
+  assert.deepEqual([0, 12, 13, 19, 20, 22].map((time) => model.stateAt(paced, time)),
+    ["braking", "braking", "at rest", "at rest", "accelerating", "accelerating"]);
+  assert.equal(model.stateAt(paced, 23), "exit at 0.023\u00a0s");
+  assert.equal(model.stateAt(paced, 24), "exit at 0.023\u00a0s, held");
+  assert.equal(model.stateAt(steady, 39), "steady");
+});
+
+test("a speed difference is B minus A and ends with the shorter drive", () => {
+  const between = (time) => model.speedDifference([paced, steady], time);
+  assert.deepEqual([0, 12, 23, 24, 40].map(between), ["−1.500", "+9.300", "+9.488", "–", "–"]);
+  assert.equal(model.speedDifference([steady, paced], 12), "−9.300");
+  assert.equal(model.speedDifference([steady, steady], 40), "0.000");
+});
+
+test("a constant speed has one number and a changing one a range", () => {
+  assert.equal(model.speedRange(steady), "9.5 m/s");
+  assert.equal(model.speedRange(exit), "11 m/s");
+  assert.equal(model.speedRange(paced), "0.0 to 11.0 m/s");
+  assert.equal(model.speedRange({ speed: null, range: [11000, 11020] }), "11.0 m/s");
+});
+
+test("the speed plot has every sample and fits what the drives use", () => {
+  const points = model.speedPath(paced).slice(1).split("L");
+  assert.equal(points.length, 24);
+  assert.deepEqual([points[0], points[12], points[13], points[23]], ["0 -11000", "12 -200", "13 0", "23 -12"]);
+
+  const scale = (...range) => model.speedScale([{ range }, { range }]);
+  assert.deepEqual(scale(11000, 14920).labels, [10000, 15000]);
+  assert.deepEqual(scale(11000, 16892).labels, [10000, 15000, 20000]);
+  assert.deepEqual(scale(0, 14920).labels, [0, 5000, 10000, 15000]);
+  assert.deepEqual(scale(0, 20000).labels, [0, 10000, 20000]);
+  assert.deepEqual(scale(15000, 15000).labels, [15000, 20000]);
+  assert.deepEqual(model.speedScale([steady, paced]).labels, [0, 5000, 10000, 15000]);
+  for (const range of [[0, 20000], [11000, 11000], [10000, 15000]]) {
+    const { labels, top, height, rows, tick } = scale(...range);
+    // The limits are inside the plot, and the braking is below them and inside too.
+    assert.ok(top < -labels.at(-1) && -labels.at(-1) <= -range[1]);
+    assert.ok(-labels[0] >= -range[0]);
+    assert.ok(rows[0] - tick > -labels[0] && rows[1] - tick > rows[0] + tick);
+    assert.ok(rows[1] + tick < top + height);
+  }
+});
+
+test("the curvature plot has room for the tighter turns of slow drives", () => {
+  const scale = (...applied) => model.steeringScale([{ applied: [0] }, { applied }]);
+  // 10 m/s² at 9.5 m/s is less than 0.111 1/m.
+  assert.deepEqual([scale(0.0826), scale(-0.111), scale(0.119), scale(0, -0.25)], [0.1, 0.1, 0.25, 0.25]);
+});
+
+test("braking has a mark where it begins and a line as long as it lasts", () => {
+  const twice = { ...paced, braking: [[0, 13], [20, 21]] };
+  assert.equal(model.brakingPath(twice, 100, 10), "M0 90V110M0 100H13M20 90V110M20 100H21");
+  assert.equal(model.brakingPath(steady, 100, 10), "");
+  // On the plan from the tick before to the one after, or to the end of the drive.
+  assert.equal(model.brakedPath(twice), "M0 0L1 0L2 -0.1M2 -0.1L2.3 -0.4");
+  assert.equal(model.brakedPath(steady), "");
+});
+
+test("braking points of both runs are sought in order and around the ends", () => {
+  const pair = [{ braking: [[530, 840], [6100, 6670]] }, { braking: [[530, 600], [2000, 2010]] }];
+  const next = (time) => model.brakingStart(pair, time, true);
+  const back = (time) => model.brakingStart(pair, time, false);
+  assert.deepEqual([0, 529, 530, 2000, 6100, 9000].map(next), [530, 530, 2000, 6100, 530, 530]);
+  assert.deepEqual([9000, 6100, 2000, 531, 530, 0].map(back), [6100, 2000, 530, 530, 6100, 6100]);
 });
 
 // A player whose frames come only when the test asks for them.

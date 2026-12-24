@@ -1,7 +1,8 @@
-//! Drives with their full history, recorded from a controller or replayed from
-//! a log.
+//! Drives at constant speed with their full history, recorded from a controller or
+//! replayed from a log.
 
 use crate::controller::{Command, Controller, Observation};
+use crate::drive::DriveCommand;
 use crate::log::{self, ReplayError};
 use crate::sim::{self, CONTROL_PERIOD_MS, Observer, Run, RunError, SAMPLES_PER_CONTROL};
 use crate::track::{Pose, Track};
@@ -35,7 +36,8 @@ pub struct Control {
 
 /// A drive with every state and steering value.
 ///
-/// Made by [`record`], [`Track::record`] and [`replay`].
+/// Made by [`record`], [`Track::record`] and [`replay`]. The speed is constant. For
+/// drives that change it there is [`DriveRecording`](crate::DriveRecording).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Recording {
     track: Track,
@@ -273,18 +275,19 @@ fn capture<E: From<RunError>>(
     })
 }
 
-#[derive(Default)]
-struct History {
-    samples: Vec<Sample>,
-    controls: Vec<Control>,
-    checkpoint_times_ms: Vec<usize>,
+/// Keeps what recordings at constant and at changing speed have in common.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct History {
+    pub samples: Vec<Sample>,
+    pub controls: Vec<Control>,
+    pub checkpoint_times_ms: Vec<usize>,
 }
 
 // Sample indices are used as milliseconds.
 const _: () = assert!(SAMPLES_PER_CONTROL == CONTROL_PERIOD_MS);
 
 impl Observer for History {
-    fn sample(&mut self, index: usize, pose: Pose, clearance: f64) {
+    fn sample(&mut self, index: usize, pose: Pose, clearance: f64, _: f64) {
         self.samples.push(Sample {
             time_ms: index,
             pose,
@@ -292,10 +295,10 @@ impl Observer for History {
         });
     }
 
-    fn control(&mut self, tick: usize, requested: f64, applied: f64) {
+    fn control(&mut self, tick: usize, requested: DriveCommand, applied: f64) {
         self.controls.push(Control {
             time_ms: tick * CONTROL_PERIOD_MS,
-            requested,
+            requested: requested.curvature,
             applied,
         });
     }

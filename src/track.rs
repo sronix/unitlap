@@ -66,7 +66,8 @@ pub struct Pose {
 /// [`simulate`](Self::simulate), [`compare`](Self::compare) and
 /// [`record`](Self::record) drive on the chosen track. The free functions with the
 /// same names drive on [`LeftCorner`](Self::LeftCorner). All of these keep the speed
-/// constant, and [`drive`](Self::drive) lets the controller change it.
+/// constant. [`drive`](Self::drive) and [`record_drive`](Self::record_drive) let the
+/// controller change it.
 ///
 /// ```
 /// use unitlap::{PurePursuit, Track};
