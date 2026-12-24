@@ -413,15 +413,17 @@ such controllers, use `compare_drives`.
 `Track::compare_drives` drives two of these controllers on one track at all 21 steering
 delays and returns the same `Comparison` as `compare`. Loop over `Track::ALL` to cover all
 four tracks. This is `tests/drive_regression.rs`, which `cargo test` runs. It allows no
-lost finish, and the two limits at the top are for you to choose:
+lost finish. The two limits at the top, 50 ms and 0.10 m, are only examples. Choose margins
+that suit your controller:
 
 ```rust test_harness
 use std::error::Error;
 
 use unitlap::{Controller, DriveCommand, Observation, PurePursuit, Track};
 
-/// How much worse a finish may be. No finish may be lost.
-const MAX_EXTRA_SECONDS: f64 = 0.05;
+/// How much worse a finish may be. These are examples, so choose your own. No finish may
+/// be lost.
+const MAX_EXTRA_MS: i64 = 50;
 const MAX_LOST_CLEARANCE: f64 = 0.10; // metres
 
 /// Speeds up to 11.5 m/s and holds it.
@@ -430,6 +432,12 @@ fn driver(mut steering: PurePursuit) -> impl FnMut(&Observation) -> DriveCommand
         let curvature = steering.step(observation).curvature;
         DriveCommand::new(curvature, 5.0 * (11.5 - observation.speed))
     }
+}
+
+/// The added time in ms. Every run ends on a whole millisecond, so rounding removes only
+/// the error of the subtraction.
+fn extra_ms(before: f64, after: f64) -> i64 {
+    ((after - before) * 1000.0).round() as i64
 }
 
 #[test]
@@ -444,7 +452,7 @@ fn the_candidate_is_not_worse_on_any_track() -> Result<(), Box<dyn Error>> {
         }
         for pair in comparison.slower_finishes() {
             let (before, after) = (pair.baseline.seconds, pair.candidate.seconds);
-            if after - before > MAX_EXTRA_SECONDS {
+            if extra_ms(before, after) > MAX_EXTRA_MS {
                 let delay_ms = pair.delay_ms();
                 worse.push(format!(
                     "{track}, {delay_ms} ms: finish at {after:.3} s, baseline {before:.3} s"
@@ -463,6 +471,13 @@ fn the_candidate_is_not_worse_on_any_track() -> Result<(), Box<dyn Error>> {
     }
     assert!(worse.is_empty(), "regressions:\n{}", worse.join("\n"));
     Ok(())
+}
+
+#[test]
+fn added_time_is_exact_to_the_millisecond() {
+    // As f64, 7.323 - 7.273 is slightly more than 0.05.
+    let added = [7.322, 7.323, 7.324].map(|after| extra_ms(7.273, after));
+    assert_eq!(added, [49, 50, 51]);
 }
 ```
 
@@ -490,8 +505,10 @@ right corner: 3 lost, 16 slower, 8 closer to the edge, at 21 delays
   constant 11 m/s with 100 ms of delay, but it loses the finish with 190 ms.
 - **`slower_finishes()`** and **`reduced_clearance()`** compare `seconds`, in s, and
   `min_clearance`, in m, but only where both finish. They use the unrounded values with no
-  tolerance. A tie is in neither list, and a pair can be in both. For a tolerance, filter
-  the pairs as the test does.
+  tolerance. A tie in one measure keeps the pair out of that list only, and a pair can be
+  in both. For a tolerance, filter the pairs as the test does. It rounds the added time to
+  whole milliseconds, because the difference of two times in seconds can be off in its last
+  digits.
 - **Errors:** a curvature or an acceleration that is not a finite number stops the
   comparison. The error names the controller, the delay and the cause but not the track.
   Leaving the road and timing out are results.

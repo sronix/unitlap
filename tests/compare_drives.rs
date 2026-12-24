@@ -255,8 +255,7 @@ fn a_finish_after_a_stop_is_slower_and_not_lost() {
 
 #[test]
 fn a_request_that_is_not_finite_stops_the_comparison() {
-    // Every valid drive here leaves the road after 1.19 s or later, which must not
-    // stop it.
+    // Every valid drive here leaves the road, which must not stop the comparison.
     for (side, failing_drive, delay_ms) in [
         (Side::Baseline, 1, 0),
         (Side::Candidate, 2, 0),
