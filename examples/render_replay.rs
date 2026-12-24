@@ -1,10 +1,11 @@
 //! Prints `docs/corner-replay.svg`: the original and the revised controller at a
-//! steering delay of 160 ms, drawn from their recorded samples.
+//! steering delay of 160 ms, on a plan of the corner and as a plot of the
+//! clearance to the road edge. Both are drawn from the recorded samples.
 
 use std::error::Error;
 use std::io::{self, Write};
 
-use unitlap::{Outcome, PurePursuit, Recording, record};
+use unitlap::{Outcome, PurePursuit, Recording, Sample, record};
 
 const DELAY_MS: usize = 160;
 /// One loop of the animation. The drives play in real time and then rest.
@@ -13,49 +14,67 @@ const LOOP_MS: usize = 10_000;
 /// next, which keeps it within 2 cm of the recorded position.
 const FRAME_MS: usize = 100;
 
-/// The artwork. Ten units are one metre and y points down. Inside each panel the
-/// origin is the start of the turn, as in the simulation.
+/// Scale of the plot. The guides and labels in the artwork use it too.
+const PLOT_UNITS_PER_SECOND: f64 = 50.0;
+const PLOT_UNITS_PER_METRE: f64 = 220.0;
+/// How far in metres the plotted lines may be from any recorded clearance.
+const PLOT_TOLERANCE: f64 = 0.0005;
+
+/// The artwork, sized for a README column 860 pixels wide.
 ///
-/// The disk's radius of 0.9 m includes its outline.
+/// In the plan ten units are one metre, y points down and the origin is the start
+/// of the turn, as in the simulation. The disks' radius of 0.9 m includes their
+/// outline. The origin of the plot is the start of the drives at the road edge.
 ///
-/// The styles outside the media query show the end of both drives. That is the
-/// whole picture wherever the animation does not run.
-const TEMPLATE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1030 680" role="img" aria-labelledby="title desc">
-<title id="title">Two simulated drives through one corner with 160 ms of steering delay</title>
-<desc id="desc">Both controllers drive at 11 m/s. The original, with a 2 m lookahead, swings wide and leaves the road at the end of the turn after @original-seconds@ s. The revised one, with a 4 m lookahead, stays near the centerline and finishes in @revised-seconds@ s.</desc>
+/// The styles outside the media queries show both complete drives. That is the
+/// whole picture wherever the animation does not run. Narrow images get larger
+/// type and fewer labels.
+const TEMPLATE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 410" role="img" aria-labelledby="title desc">
+<title id="title">Two simulated drives through one corner with @delay@ ms of steering delay</title>
+<desc id="desc">A plan of the corner and a plot of the clearance between the vehicle and the road edge over time. Both drives are at 11 m/s. With a 2 m lookahead the vehicle runs wide, recovers, then leaves the road at @original-seconds@ s. With a 4 m lookahead it keeps at least 1 m of clearance and finishes at @revised-seconds@ s.</desc>
 <!-- Printed by examples/render_replay.rs. Change that file, not this one. -->
 <style>
-  text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #f2f5f9 }
-  .condition { font-size: 35px; font-weight: 600 }
-  .name { font-size: 38px; font-weight: 700 }
-  .setting { font-size: 34px; fill: #b4c0cf }
-  .outcome { font-size: 104px; font-weight: 800; letter-spacing: -3px }
-  .seconds { font-size: 66px; font-weight: 600; letter-spacing: -1px }
-  path { fill: none }
-  .original { --color: #ff8069 }
-  .revised { --color: #6fe3b4 }
-  .outcome { fill: var(--color) }
-  .trace, .mark, .disk { stroke: var(--color) }
-  .disk { fill: #f2f5f9; stroke-width: 4 }
-  .trace { stroke-width: 3; stroke-linejoin: round }
-  .faint { opacity: .35 }
-  .mark { stroke-width: 5; stroke-linecap: round; stroke-linejoin: round }
-  .original .disk { transform: translate(@original-end@) }
-  .revised .disk { transform: translate(@revised-end@) }
+  svg { --paper: #f7f4ed; --ink: #1d1b18; --line: #a39c8f; --original: #cf3a10; --revised: #1743b5 }
+  text { font: 13px "Helvetica Neue", Helvetica, Arial, sans-serif; font-variant-numeric: tabular-nums; fill: var(--ink) }
+  .title { font-size: 19px; font-weight: 700; letter-spacing: -.2px }
+  .strong { font-weight: 700 }
+  .minor { font-size: 12px; fill: #5f594f }
+  .plot text { paint-order: stroke; stroke: var(--paper); stroke-width: 4 }
+  .end { text-anchor: end }
+  .middle { text-anchor: middle }
+  .original { fill: var(--original) }
+  .revised { fill: var(--revised) }
+  path { fill: none; stroke: var(--ink) }
+  .paper { fill: var(--paper) }
+  .road { stroke: #e6e0d4 }
+  .light { stroke: var(--paper) }
+  .hair { stroke: var(--line); stroke-width: .75 }
+  .trace { stroke-width: 2.4; stroke-linejoin: round }
+  .trace.original { fill: none; stroke: var(--original) }
+  .trace.revised { fill: none; stroke: var(--revised); stroke-dasharray: 7 2.5 }
+  circle.revised { fill: none; stroke: var(--revised); stroke-width: 2 }
+  .plan .trace { stroke-width: 3.2 }
+  .plan .trace.revised { stroke-dasharray: 10 4 }
+  .disk.revised { stroke-width: 2.8 }
+  .callout { fill: none; stroke: var(--ink); stroke-width: 1.3 }
+  .callout, .disk.original { transform: translate(@original-end@) }
+  .disk.revised { transform: translate(@revised-end@) }
+  .clock { visibility: hidden }
   @media (prefers-reduced-motion: no-preference) {
-    .disk, .drawn, .mark { animation: @loop@ linear infinite }
-    .drawn { stroke-dasharray: 1 }
-    .original .disk { animation-name: original }
-    .original .drawn { animation-name: original-trace }
-    .original .mark { animation-name: original-mark }
-    .revised .disk { animation-name: revised }
-    .revised .drawn { animation-name: revised-trace }
-    .revised .mark { animation-name: revised-mark }
+    .disk, .clock { animation: @loop@ linear infinite }
+    .disk.original { animation-name: original }
+    .disk.revised { animation-name: revised }
+    .clock { visibility: visible; animation-name: clock }
   }
-  @keyframes original-trace { 0% { stroke-dashoffset: 1 } @original-percent@, 100% { stroke-dashoffset: 0 } }
-  @keyframes original-mark { 0%, @original-percent@ { opacity: .3 } @original-lit@, 100% { opacity: 1 } }
-  @keyframes revised-trace { 0% { stroke-dashoffset: 1 } @revised-percent@, 100% { stroke-dashoffset: 0 } }
-  @keyframes revised-mark { 0%, @revised-percent@ { opacity: .3 } @revised-lit@, 100% { opacity: 1 } }
+  @media (max-width: 560px) {
+    text, .minor { font-size: 24px }
+    .title { font-size: 24px; transform: translateY(-8px) }
+    .second { transform: translateY(4px) }
+    .trace { stroke-width: 3.6 }
+    .plan .trace { stroke-width: 5 }
+    .wide { display: none }
+  }
+  @keyframes clock { 0% { transform: none } @revised-percent@, 100% { transform: translate(@revised-clock@px) } }
   @keyframes original {
 @original-frames@
   }
@@ -64,40 +83,77 @@ const TEMPLATE: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 
   }
 </style>
 <defs>
-  <g id="track">
-    <path d="M-270 0H0A150 150 0 0 0 150-150V-520" stroke="#8a99ae" stroke-width="40"/>
-    <path d="M-270 0H0A150 150 0 0 0 150-150V-520" stroke="#283447" stroke-width="37"/>
-    <path d="M-250 0H0A150 150 0 0 0 150-150V-500" stroke="#8a99ae" stroke-width="1.5" stroke-dasharray="10 10"/>
-    <path d="M-250-20V20" stroke="#f2f5f9" stroke-width="4"/>
-    <path d="M130-502.5H170" stroke="#f2f5f9" stroke-width="5" stroke-dasharray="5"/>
-    <path d="M135-497.5H170" stroke="#f2f5f9" stroke-width="5" stroke-dasharray="5"/>
-  </g>
-  <path id="original-path" pathLength="1" d="@original-path@"/>
-  <path id="revised-path" pathLength="1" d="@revised-path@"/>
+  <pattern id="hatch" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+    <path d="M0 0V5" stroke-width=".7"/>
+  </pattern>
 </defs>
-<rect width="1030" height="680" fill="#0e1520"/>
-<text class="condition" x="30" y="62">Same corner, 11 m/s, @delay@ ms steering delay</text>
-<g class="original" transform="translate(300 630)">
-  <use href="#track"/>
-  <text class="name" x="-270" y="-442">Original</text>
-  <text class="setting" x="-270" y="-396">2 m lookahead</text>
-  <text class="outcome" x="-275" y="-205">Exit</text>
-  <text class="seconds" x="-272" y="-130">@original-seconds@ s</text>
-  <use class="trace faint" href="#original-path"/>
-  <use class="trace drawn" href="#original-path"/>
-  <circle class="disk" r="7"/>
-  <path class="mark" d="M161.7-97.5A170 170 0 0 0 170-150V-170M188-143l18 18m0-18l-18 18"/>
+<rect class="paper" width="860" height="410"/>
+
+<text class="title" x="40" y="52">@delay@ ms steering delay</text>
+<text class="second" x="40" y="74">Both drives at 11 m/s</text>
+<g transform="translate(40 128)">
+  <path class="trace original" d="M0-4.5H34"/>
+  <circle class="original" cx="17" cy="-4.5" r="6.3"/>
+  <text x="44">2 m lookahead</text>
 </g>
-<g class="revised" transform="translate(810 630)">
-  <use href="#track"/>
-  <text class="name" x="-270" y="-442">Revised</text>
-  <text class="setting" x="-270" y="-396">4 m lookahead</text>
-  <text class="outcome" x="-275" y="-205">Finish</text>
-  <text class="seconds" x="-272" y="-130">@revised-seconds@ s</text>
-  <use class="trace faint" href="#revised-path"/>
-  <use class="trace drawn" href="#revised-path"/>
-  <circle class="disk" r="7"/>
-  <path class="mark" d="M188-500l8 8 14-17"/>
+<g transform="translate(40 158)">
+  <path class="trace revised" d="M0-4.5H34"/>
+  <circle class="paper" cx="17" cy="-4.5" r="6.3"/>
+  <circle class="revised" cx="17" cy="-4.5" r="5.3"/>
+  <text x="44">4 m lookahead</text>
+</g>
+
+<g class="plan" transform="translate(215 372) scale(.7)">
+  <path d="M-320 0H0A150 150 0 0 0 150-150V-540" stroke-width="40"/>
+  <path d="M-320 0H0A150 150 0 0 0 150-150V-540" stroke-width="37" class="road"/>
+  <path d="M32.4-29.3A125 125 0 0 0 120.7-117.6" stroke-width="7"/>
+  <path d="M32.4-29.3A125 125 0 0 0 120.7-117.6" stroke-width="5" stroke-dasharray="8" class="light"/>
+  <path d="M-250-20V20" stroke-width="3"/>
+  <path d="M130-502.5H170M135-497.5H170" stroke-width="5" stroke-dasharray="5"/>
+  <path class="hair wide" d="M-8-150H8M0-158V-142M0-150L106.1-43.9" style="stroke-width:1.1"/>
+  <path class="trace original" d="@original-path@"/>
+  <path class="trace revised" d="@revised-path@"/>
+  <circle class="callout wide" r="21"/>
+  <circle class="disk original" r="9"/>
+  <circle class="disk revised" r="7.6"/>
+</g>
+<g class="wide">
+  <text class="minor" x="40" y="350">Start</text>
+  <text class="minor" x="222" y="262">15 m radius</text>
+  <path d="M336 22H346M342 278H350" stroke-width=".9"/>
+  <text class="strong" x="350" y="26">Finish</text>
+  <text x="350" y="42">@revised-seconds@ s</text>
+  <text class="strong" x="354" y="282">Exit</text>
+  <text x="354" y="298">@original-seconds@ s</text>
+</g>
+
+<text class="strong" x="430" y="52">Clearance to the road edge</text>
+<g class="plot" transform="translate(430 352)">
+  <path class="hair" d="M0-110H400M0-220H400"/>
+  <rect width="400" height="8" fill="url(#hatch)"/>
+  <path class="trace original" d="@original-plot@"/>
+  <path class="trace revised" d="@revised-plot@"/>
+  <!-- A line at the current time and a veil over what is still ahead. -->
+  <g class="clock">
+    <rect y="-250" width="430" height="249" class="paper" opacity=".62"/>
+    <path d="M0-250V0"/>
+  </g>
+  <path d="M0 0H400" stroke-width="1.5"/>
+  <circle class="original" cx="@original-clock@" cy="@original-height@" r="4"/>
+  <circle class="paper" cx="@revised-clock@" cy="@revised-height@" r="4"/>
+  <circle class="revised" cx="@revised-clock@" cy="@revised-height@" r="4"/>
+  <text class="strong original end" x="190" y="-66">2 m lookahead</text>
+  <text class="strong revised" x="222" y="-180">4 m lookahead</text>
+  <text x="228" y="-10"><tspan class="strong">Exit</tspan> @original-seconds@ s</text>
+  <text class="end" x="400" y="-258"><tspan class="strong">Finish</tspan> @revised-seconds@ s</text>
+  <text class="minor wide end" x="400" y="-10">Road edge</text>
+  <text class="minor end" x="-8" y="-216">1.0 m</text>
+  <text class="minor end" x="-8" y="-106">0.5</text>
+  <text class="minor end" x="-8" y="4">0</text>
+  <text class="minor middle" x="100" y="26">2</text>
+  <text class="minor middle" x="200" y="26">4</text>
+  <text class="minor middle" x="300" y="26">6</text>
+  <text class="minor middle" x="400" y="26">8 s</text>
 </g>
 </svg>
 "##;
@@ -135,13 +191,20 @@ fn fill(svg: &str, name: &str, recording: &Recording) -> String {
         .iter()
         .map(|(_, (x, y))| format!("{x} {y}"))
         .collect();
+    let samples = recording.samples();
+    let plot: Vec<String> = simplify(samples)
+        .iter()
+        .map(|sample| format!("{} {}", plot_x(sample.time_ms), plot_y(sample.clearance)))
+        .collect();
 
     [
         ("frames", frames.join("\n")),
         ("path", format!("M{}", path.join(" "))),
+        ("plot", format!("M{}", plot.join(" "))),
         ("end", format!("{}px, {}px", end.0, end.1)),
         ("percent", percent(*end_ms)),
-        ("lit", percent(end_ms + 1)),
+        ("clock", plot_x(*end_ms)),
+        ("height", plot_y(samples[samples.len() - 1].clearance)),
         ("seconds", format!("{:.3}", recording.run().seconds)),
     ]
     .iter()
@@ -150,8 +213,8 @@ fn fill(svg: &str, name: &str, recording: &Recording) -> String {
     })
 }
 
-/// The time in ms and the position in the drawing of every keyframe: one sample
-/// per `FRAME_MS` and the one that ended the run.
+/// The time in ms and the position in the plan of every keyframe: one sample per
+/// `FRAME_MS` and the one that ended the run.
 fn points(recording: &Recording) -> Vec<(usize, (f64, f64))> {
     let samples = recording.samples();
     samples
@@ -167,6 +230,37 @@ fn points(recording: &Recording) -> Vec<(usize, (f64, f64))> {
             )
         })
         .collect()
+}
+
+/// Picks the samples that the plot needs: the first, the last and, between them,
+/// enough for straight lines to stay within `PLOT_TOLERANCE` of every sample.
+fn simplify(samples: &[Sample]) -> Vec<Sample> {
+    let (first, last) = (samples[0], samples[samples.len() - 1]);
+    let slope = (last.clearance - first.clearance) / (last.time_ms - first.time_ms) as f64;
+    let error = |sample: &Sample| {
+        let elapsed = (sample.time_ms - first.time_ms) as f64;
+        (sample.clearance - first.clearance - slope * elapsed).abs()
+    };
+    let (worst, farthest) = samples
+        .iter()
+        .enumerate()
+        .max_by(|(_, a), (_, b)| error(a).total_cmp(&error(b)))
+        .expect("a run has samples");
+    if error(farthest) <= PLOT_TOLERANCE {
+        return vec![first, last];
+    }
+    let mut kept = simplify(&samples[..=worst]);
+    kept.pop();
+    kept.extend(simplify(&samples[worst..]));
+    kept
+}
+
+fn plot_x(time_ms: usize) -> String {
+    format!("{:.2}", time_ms as f64 / 1000.0 * PLOT_UNITS_PER_SECOND)
+}
+
+fn plot_y(clearance: f64) -> String {
+    format!("{:.2}", -PLOT_UNITS_PER_METRE * clearance)
 }
 
 /// A moment as a part of the loop.
