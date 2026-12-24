@@ -1,27 +1,27 @@
 //! One simulated drive on a track.
 //!
-//! The vehicle is a disk moving at constant speed along circular arcs, so the
-//! only thing a controller chooses is path curvature. All lengths are in metres,
-//! times in seconds and curvatures in 1/metres.
+//! The vehicle is a disk moving along circular arcs. A [`Controller`] chooses only
+//! the path curvature and the speed stays constant. [`Track::drive`] uses the same
+//! loop and also changes the speed. All lengths are in metres, times in seconds and
+//! curvatures in 1/metres.
 
 use std::collections::VecDeque;
 use std::error::Error;
 use std::fmt;
 
 use crate::controller::{Command, Controller, Observation};
+use crate::drive::{DriveCommand, Ramp};
 use crate::track::{self, Passed, Pose, Progress, Track};
 
-/// Speed of every run made through [`simulate`], in m/s.
+/// Speed of every run made through [`simulate`], and at the start of
+/// [`Track::drive`], in m/s.
 pub const REFERENCE_SPEED: f64 = 11.0;
 /// Speed of the rival controller in the study, in m/s.
 pub const RIVAL_SPEED: f64 = 9.5;
 /// Speeds at which a drive can be replayed.
 pub const SUPPORTED_SPEEDS: [f64; 2] = [REFERENCE_SPEED, RIVAL_SPEED];
 
-/// Bounds the curvature that reaches the steering at a given speed, in m/s².
-const MAX_LATERAL_ACCELERATION: f64 = 10.0;
-
-const CONTROLS_PER_SECOND: usize = 100;
+pub const CONTROLS_PER_SECOND: usize = 100;
 const TIMEOUT_SECONDS: usize = 15;
 /// Control ticks in the longest run.
 pub const MAX_CONTROLS: usize = TIMEOUT_SECONDS * CONTROLS_PER_SECOND;
@@ -215,8 +215,8 @@ pub(crate) fn drive(
     )
 }
 
-/// The one stepping loop. Like [`drive`], but takes its requests from any source,
-/// which may fail, and reports every state and control tick to `observer`.
+/// Like [`drive`], but takes its requests from any source, which may fail, and
+/// reports every state and control tick to `observer`.
 pub(crate) fn drive_observed<E: From<RunError>>(
     mut request: impl FnMut(&Observation) -> Result<Command, E>,
     track: Track,
@@ -225,14 +225,39 @@ pub(crate) fn drive_observed<E: From<RunError>>(
     samples_per_control: usize,
     observer: &mut impl Observer,
 ) -> Result<Run, E> {
+    run(
+        |observation, seconds| {
+            let curvature = request(observation)?.curvature;
+            if !curvature.is_finite() {
+                return Err(RunError::InvalidCommand { curvature, seconds }.into());
+            }
+            Ok(DriveCommand::new(curvature, 0.0))
+        },
+        track,
+        speed,
+        delay_controls,
+        samples_per_control,
+        observer,
+    )
+}
+
+/// The one stepping loop, which begins at `speed`. `request` also gets the time in
+/// seconds and has to fail for a request that is not finite.
+pub(crate) fn run<E>(
+    mut request: impl FnMut(&Observation, f64) -> Result<DriveCommand, E>,
+    track: Track,
+    mut speed: f64,
+    delay_controls: usize,
+    samples_per_control: usize,
+    observer: &mut impl Observer,
+) -> Result<Run, E> {
     let samples_per_second = CONTROLS_PER_SECOND * samples_per_control;
-    let step = speed / samples_per_second as f64;
-    let max_curvature = MAX_LATERAL_ACCELERATION / speed.powi(2);
 
     let mut pose = track::START;
     let mut progress = Progress::new(track);
     let mut pending = VecDeque::from(vec![0.0; delay_controls]);
     let mut curvature = 0.0;
+    let mut ramp = Ramp::new(speed, 0.0);
     let mut min_clearance = track.clearance(pose.x, pose.y);
     observer.sample(0, pose, min_clearance);
 
@@ -246,20 +271,24 @@ pub(crate) fn drive_observed<E: From<RunError>>(
     };
 
     for sample in 0..TIMEOUT_SECONDS * samples_per_second {
-        if sample % samples_per_control == 0 {
-            let requested = request(&track.observation(pose, speed))?.curvature;
-            if !requested.is_finite() {
-                return Err(RunError::InvalidCommand {
-                    curvature: requested,
-                    seconds: sample as f64 / samples_per_second as f64,
-                }
-                .into());
-            }
-            pending.push_back(requested.clamp(-max_curvature, max_curvature));
-            curvature = pending.pop_front().unwrap_or_default();
-            observer.control(sample / samples_per_control, requested, curvature);
+        let sample_in_tick = sample % samples_per_control;
+        if sample_in_tick == 0 {
+            let seconds = sample as f64 / samples_per_second as f64;
+            let requested = request(&track.observation(pose, speed), seconds)?;
+            ramp = Ramp::new(speed, requested.acceleration);
+            speed = ramp.end();
+            // The limit depends on the speed when the steering takes effect.
+            pending.push_back(requested.curvature);
+            let max_curvature = ramp.max_curvature();
+            curvature = pending
+                .pop_front()
+                .unwrap_or_default()
+                .clamp(-max_curvature, max_curvature);
+            let tick = sample / samples_per_control;
+            observer.control(tick, requested.curvature, curvature);
         }
-        pose = pose.advance(step, curvature);
+        let distance = ramp.distance(sample_in_tick, samples_per_second);
+        pose = pose.advance(distance, curvature);
 
         let seconds = (sample + 1) as f64 / samples_per_second as f64;
         let clearance = track.clearance(pose.x, pose.y);

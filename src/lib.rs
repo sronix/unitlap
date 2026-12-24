@@ -22,8 +22,10 @@
 //! On the circuit, [`Track::Oval`], a drive finishes after one lap through three
 //! checkpoints in order. [`Recording::checkpoint_times_ms`] has their times.
 //!
-//! The vehicle is a disk with a 0.9 m radius that starts on the centerline and moves
-//! at constant speed.
+//! The vehicle is a disk with a 0.9 m radius that starts on the centerline at 11 m/s.
+//! In all of the above it keeps that speed. [`Track::drive`] lets the controller
+//! accelerate and brake as well, so that it can earn a better time. Such a drive
+//! cannot be compared, recorded or saved as a log.
 
 #![warn(missing_docs)]
 
@@ -34,6 +36,7 @@ struct Readme;
 
 mod comparison;
 mod controller;
+mod drive;
 mod log;
 mod recording;
 mod sim;
@@ -42,6 +45,7 @@ mod track;
 
 pub use comparison::{CompareError, Comparison, Pair, Side, compare};
 pub use controller::{Command, Controller, InvalidLookahead, Observation, PurePursuit};
+pub use drive::{DriveCommand, DriveError};
 pub use log::ReplayError;
 pub use recording::{Control, Recording, Sample, record, replay};
 pub use sim::{CONTROL_PERIOD_MS, MAX_DELAY_MS, Outcome, Run, RunError, simulate};

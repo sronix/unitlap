@@ -1,0 +1,263 @@
+//! Drives in which the controller also chooses the acceleration.
+//!
+//! Constant-speed drives use the same vehicle with an acceleration of 0.
+
+use std::error::Error;
+use std::fmt;
+
+use crate::controller::Observation;
+use crate::sim::{self, CONTROLS_PER_SECOND, REFERENCE_SPEED, Run, RunError, SAMPLES_PER_CONTROL};
+use crate::track::Track;
+
+// The limits of the vehicle. The table at `Track::drive` lists them for users.
+
+/// Highest speed in m/s. The lowest is 0.
+const MAX_SPEED: f64 = 20.0;
+/// Highest acceleration in m/s².
+const MAX_ACCELERATION: f64 = 4.0;
+/// Hardest braking in m/s².
+const MAX_BRAKING: f64 = 8.0;
+/// Highest curvature at any speed in 1/m, a radius of 4 m.
+const MAX_CURVATURE: f64 = 0.25;
+/// Highest curvature times speed squared in m/s².
+const MAX_LATERAL_ACCELERATION: f64 = 10.0;
+
+/// What a controller asks for at one tick of [`Track::drive`].
+///
+/// ```
+/// use unitlap::DriveCommand;
+///
+/// // Brake with 3 m/s² in a left turn with a radius of 20 m.
+/// let command = DriveCommand::new(0.05, -3.0);
+/// assert_eq!((command.curvature, command.acceleration), (0.05, -3.0));
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct DriveCommand {
+    /// Path curvature in 1/m, positive to the left. It takes effect after the
+    /// steering delay.
+    pub curvature: f64,
+    /// Change of speed in m/s², negative to brake. It takes effect immediately.
+    pub acceleration: f64,
+}
+
+impl DriveCommand {
+    /// A request for a curvature in 1/m and an acceleration in m/s².
+    ///
+    /// Any values are accepted here. [`Track::drive`] limits finite ones and returns
+    /// an error for the others.
+    pub fn new(curvature: f64, acceleration: f64) -> Self {
+        Self {
+            curvature,
+            acceleration,
+        }
+    }
+}
+
+/// Why [`Track::drive`] has no result.
+#[derive(Clone, Copy, Debug)]
+#[non_exhaustive]
+pub enum DriveError {
+    /// The delay is not a multiple of [`CONTROL_PERIOD_MS`](crate::CONTROL_PERIOD_MS)
+    /// from 0 to [`MAX_DELAY_MS`](crate::MAX_DELAY_MS).
+    UnsupportedDelay {
+        /// The rejected delay in milliseconds.
+        delay_ms: usize,
+    },
+    /// The controller requested a curvature that is not a finite number.
+    InvalidCurvature {
+        /// The rejected curvature.
+        curvature: f64,
+        /// Simulated time of the request in seconds.
+        seconds: f64,
+    },
+    /// The controller requested an acceleration that is not a finite number.
+    InvalidAcceleration {
+        /// The rejected acceleration.
+        acceleration: f64,
+        /// Simulated time of the request in seconds.
+        seconds: f64,
+    },
+}
+
+impl fmt::Display for DriveError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (request, value, seconds) = match self {
+            Self::UnsupportedDelay { delay_ms } => {
+                return RunError::UnsupportedDelay {
+                    delay_ms: *delay_ms,
+                }
+                .fmt(f);
+            }
+            Self::InvalidCurvature { curvature, seconds } => ("a curvature", curvature, seconds),
+            Self::InvalidAcceleration {
+                acceleration,
+                seconds,
+            } => ("an acceleration", acceleration, seconds),
+        };
+        write!(
+            f,
+            "controller requested {request} of {value} at {seconds:.2} s: \
+             expected a finite number"
+        )
+    }
+}
+
+impl Error for DriveError {}
+
+impl Track {
+    /// Drives this track once with a controller that chooses steering and
+    /// acceleration.
+    ///
+    /// The start, the clock, the steering delay and the outcomes are those of
+    /// [`simulate`](Self::simulate), but 11 m/s is only the speed at the start. The
+    /// controller is called every [`CONTROL_PERIOD_MS`](crate::CONTROL_PERIOD_MS), also
+    /// at a standstill, and sees the current speed in [`Observation::speed`]. A closure
+    /// can keep state between calls.
+    ///
+    /// Finite requests are limited, not rejected. These are the limits:
+    ///
+    /// | Quantity | Limit |
+    /// | --- | --- |
+    /// | Speed | 0 to 20 m/s, so there is no reverse |
+    /// | Acceleration | 4 m/s² |
+    /// | Braking | 8 m/s² |
+    /// | Curvature | 0.25 1/m to either side, a radius of 4 m |
+    /// | Lateral acceleration, curvature times speed squared | 10 m/s² to either side |
+    ///
+    /// - **Acceleration** applies at once and until the next tick. The speed changes
+    ///   evenly until it reaches 0 or 20 m/s and then stays there. The vehicle can
+    ///   move off again from a standstill and brake again from 20 m/s.
+    /// - **Curvature** waits for the steering delay, and the vehicle goes straight
+    ///   until the first request arrives. A request is limited when it takes effect,
+    ///   by the highest speed of that tick, and then applies for the whole tick.
+    /// - **Together** they have no common limit: braking takes nothing away from
+    ///   steering. There is no tire model.
+    ///
+    /// A vehicle that stands still does not turn either. If it never finishes, the
+    /// drive times out after 15 s.
+    ///
+    /// ```
+    /// use unitlap::{Controller, DriveCommand, Outcome, PurePursuit, Track};
+    ///
+    /// let mut steering = PurePursuit::new(4.0)?;
+    /// let mut top_speed = 0.0_f64;
+    /// let run = Track::LeftCorner.drive(
+    ///     |observation| {
+    ///         top_speed = top_speed.max(observation.speed);
+    ///         // Slow down to 9 m/s for the turn and speed up after it.
+    ///         let speed = if observation.pose.y < 15.0 { 9.0 } else { 15.0 };
+    ///         let curvature = steering.step(observation).curvature;
+    ///         DriveCommand::new(curvature, 5.0 * (speed - observation.speed))
+    ///     },
+    ///     100,
+    /// )?;
+    /// assert_eq!(run.outcome, Outcome::Finish);
+    /// assert!(top_speed > 14.0);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// The result is a [`Run`] and nothing else. [`record`](Self::record),
+    /// [`compare`](Self::compare) and saved logs are for drives at constant speed.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the delay is not supported, without calling the
+    /// controller, or as soon as either part of a request is not finite, even if the
+    /// steering would never take effect. If both are not finite, the error names the
+    /// curvature.
+    pub fn drive(
+        self,
+        mut controller: impl FnMut(&Observation) -> DriveCommand,
+        delay_ms: usize,
+    ) -> Result<Run, DriveError> {
+        let delay_controls = sim::delay_in_controls(delay_ms)
+            .map_err(|_| DriveError::UnsupportedDelay { delay_ms })?;
+        sim::run(
+            |observation, seconds| finite(controller(observation), seconds),
+            self,
+            REFERENCE_SPEED,
+            delay_controls,
+            SAMPLES_PER_CONTROL,
+            &mut (),
+        )
+    }
+}
+
+/// Passes on a request made at `seconds` if both of its parts are finite.
+fn finite(command: DriveCommand, seconds: f64) -> Result<DriveCommand, DriveError> {
+    let DriveCommand {
+        curvature,
+        acceleration,
+    } = command;
+    if !curvature.is_finite() {
+        Err(DriveError::InvalidCurvature { curvature, seconds })
+    } else if !acceleration.is_finite() {
+        Err(DriveError::InvalidAcceleration {
+            acceleration,
+            seconds,
+        })
+    } else {
+        Ok(command)
+    }
+}
+
+/// The speed during one control tick: it changes evenly until it reaches a limit and
+/// stays there.
+///
+/// Every value is worked out from the start of the tick, so nothing adds up from one
+/// position check to the next.
+pub(crate) struct Ramp {
+    start: f64,
+    acceleration: f64,
+}
+
+impl Ramp {
+    /// Begins a tick at the speed `start` with a finite request.
+    pub fn new(start: f64, acceleration: f64) -> Self {
+        Self {
+            start,
+            acceleration: acceleration.clamp(-MAX_BRAKING, MAX_ACCELERATION),
+        }
+    }
+
+    /// The speed at the end of the tick.
+    pub fn end(&self) -> f64 {
+        limited(self.unlimited(1.0 / CONTROLS_PER_SECOND as f64))
+    }
+
+    /// The highest curvature that stays within the limits for the whole tick.
+    pub fn max_curvature(&self) -> f64 {
+        let highest = self.start.max(self.end());
+        MAX_CURVATURE.min(MAX_LATERAL_ACCELERATION / highest.powi(2))
+    }
+
+    /// The distance covered between the position checks `sample` and `sample + 1` of
+    /// the tick.
+    pub fn distance(&self, sample: usize, samples_per_second: usize) -> f64 {
+        let samples_per_second = samples_per_second as f64;
+        let unlimited = |sample| self.unlimited(sample as f64 / samples_per_second);
+        let from = limited(unlimited(sample));
+        let end = unlimited(sample + 1);
+        let to = limited(end);
+        if from == to {
+            return to / samples_per_second;
+        }
+        let average = (from + to) / 2.0;
+        if to == end {
+            return average / samples_per_second;
+        }
+        // The speed reaches a limit on the way. The acceleration cannot be 0 here.
+        let changing = (to - from) / self.acceleration;
+        average * changing + to * (1.0 / samples_per_second - changing)
+    }
+
+    /// The speed `seconds` into the tick if there were no lowest or highest speed.
+    fn unlimited(&self, seconds: f64) -> f64 {
+        self.start + self.acceleration * seconds
+    }
+}
+
+fn limited(speed: f64) -> f64 {
+    speed.clamp(0.0, MAX_SPEED)
+}
