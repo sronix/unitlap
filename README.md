@@ -251,6 +251,26 @@ S-bend and the oval but finishes the tighter right corner, where it first fails 
 fails only once, on the oval at 200 ms. These are results on four tracks at the
 sampled delays. They do not show that 4 m is better on every track.
 
+A controller that passes on the corner can still fail elsewhere. `examples/damped.rs`
+once subtracted the angles without `wrap`. It finished the left corner at every sampled
+delay and the oval at none. On the oval with 0 ms of delay, the direction to the target
+jumped from π to -π near the end of the first turn. A left correction of 0.06 rad then
+looked like almost a full turn to the right, damping amplified the jump, and the vehicle
+left the road at 5.553 s. With `wrap` that drive finishes at 12.205 s. The oval now has
+19 of 21 finishes, and no drive on the three open tracks changed. `PurePursuit` uses the
+sine and cosine of the heading, so it never had this problem.
+
+`cargo test --locked --test damped` drives the example on every track at all 21 delays.
+To see it fail as before, replace the body of `wrap` in `examples/damped.rs` with
+`angle`. Three drives at the longest delays still leave the road. `wrap` does not make up
+for delay:
+
+```text
+S-bend, 190 ms: exit at 4.279 s
+oval, 190 ms: exit at 10.718 s
+oval, 200 ms: exit at 4.387 s
+```
+
 The simulation tells each `Observation` its track, so a controller needs no change.
 Code that builds an `Observation` by hand, for example to test a controller, now
 uses a constructor. Struct update syntax and patterns without `..` no longer
