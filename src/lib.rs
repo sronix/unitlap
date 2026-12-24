@@ -12,11 +12,15 @@
 //! [`compare`] drives two controllers at every supported delay and lists the
 //! finishes that one of them loses or gains.
 //!
-//! These functions drive on the reference track: a 25 m straight, a 90° left turn
-//! with a 15 m centerline radius and a 35 m straight, on a road 4 m wide. [`Track`]
-//! has the same functions as methods for each built-in track, among them a tighter
-//! right turn and an S-bend. The vehicle is a disk with a 0.9 m radius that starts
-//! on the centerline and moves at constant speed.
+//! The free functions [`simulate`], [`compare`] and [`record`] drive on the left
+//! corner, [`Track::LeftCorner`]: a 25 m straight, a 90° left turn with a 15 m
+//! centerline radius and a 35 m straight, on a road 4 m wide. To drive on any
+//! built-in track, among them a tighter right turn and an S-bend, use the methods
+//! [`Track::simulate`], [`Track::compare`] and [`Track::record`]. [`replay`] takes
+//! the track from the log, so it has no such method.
+//!
+//! The vehicle is a disk with a 0.9 m radius that starts on the centerline and moves
+//! at constant speed.
 
 #![warn(missing_docs)]
 

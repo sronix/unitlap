@@ -179,7 +179,7 @@ that a closure shares between drives carries over.
   error names the controller, the delay and the cause.
 
 `cargo run --locked --example compare` prints what is lost and gained when
-the lookahead changes from 4 m to 2 m. A passing test covers this corner at the
+the lookahead changes from 4 m to 2 m. A passing test covers the left corner at the
 sampled delays. It says nothing about other courses or the delays in between.
 
 ## Drive on other tracks
