@@ -4,27 +4,32 @@
 // a case has and how far its runs are apart. Here that only gets words and a place. A pair
 // is the two drives of a case, the baseline first.
 
-// Each list of findings, and the measured moment that shows one.
+// Each list of findings: what its numbers are, what they are called beside a track, and the
+// measured moment that shows one.
 const FINDINGS = {
   lost: {
     name: "Lost finishes", rule: "only the baseline finished",
-    cue: "Numbers are the seconds at which the candidate's drive ended. These cases open there.",
+    cue: "Candidate end in s", kind: "lost",
+    action: "Choose a highlighted case to replay it from the end of the candidate's drive.",
     moment: ([, candidate]) => ({ label: `Lost: candidate ${candidate.outcome}`, time: candidate.end }),
   },
   slower: {
     name: "Slower finishes", rule: "both finished, candidate later",
-    cue: "Numbers are the candidate's time minus the baseline's, in ms. These cases open when the baseline finishes.",
+    cue: "Extra time in ms", kind: "slower",
+    action: "Candidate minus baseline. Choose a highlighted case to replay it from the baseline's finish.",
     moment: ([baseline]) => ({ label: "Slower: baseline finish", time: baseline.end }),
   },
   closer: {
     name: "Reduced clearance", rule: "both finished, smaller minimum",
-    cue: "Numbers are the candidate's minimum clearance minus the baseline's, in mm. These cases open at the candidate's minimum.",
+    cue: "Minimum clearance change in mm", kind: "reduced",
+    action: "Candidate minus baseline. Choose a highlighted case to replay it from the candidate's minimum.",
     moment: ([, candidate]) => ({ label: "Clearance: candidate's minimum", time: candidate.lowest }),
   },
 };
 const ALL = {
   name: "All cases",
-  cue: "Choose a case to replay both drives. It opens at the earliest of its findings.",
+  cue: "Bars for time and minimum clearance", kind: "with a finding",
+  action: "Choose a case to replay it from its earliest finding. A list above shows its numbers.",
 };
 
 const isListed = (category, { findings }) => category === "all" || findings.includes(category);
@@ -74,13 +79,19 @@ function valueOf(category, { findings, time, clearance }, [, candidate]) {
 function notesOn(cases, pairs) {
   const count = (test) => cases.filter((item, index) => test(item, pairs[index])).length;
   const finishes = (pair) => pair.filter(({ outcome }) => outcome === "finish").length;
-  const say = (number, text) => (number ? [`${number} ${number === 1 ? "case" : "cases"}: ${text}.`] : []);
+  const inCases = (number) => `in ${number} ${number === 1 ? "case" : "cases"}`;
+  const both = count(({ findings }) => findings.length > 1);
+  const neither = count((item, pair) => !finishes(pair));
+  const unchanged = count(({ findings }, pair) => !findings.length && finishes(pair) === 2);
+  const gained = count(({ findings }, pair) => !findings.length && finishes(pair) === 1);
+  const isWorse = cases.some(({ findings }) => findings.length);
   return [
-    ...(cases.some(({ findings }) => findings.length) ? [] : ["No regression in any case."]),
-    ...say(count(({ findings }) => findings.length > 1), "both slower and with reduced clearance, so in two lists"),
-    ...say(count(({ findings }, pair) => !findings.length && finishes(pair) === 2), "both finished without a finding"),
-    ...say(count((item, pair) => !finishes(pair)), "neither finished, which is in no list"),
-    ...say(count(({ findings }, pair) => !findings.length && finishes(pair) === 1), "only the candidate finished"),
+    !isWorse ? "There is no regression in any case."
+      : both ? `${capitalized(inCases(both))} the candidate was slower and came closer to the edge.`
+        : "In no case was the candidate both slower and closer to the edge.",
+    neither ? `Neither driver finished ${inCases(neither)}.` : "At least one driver finished in every case.",
+    ...(gained ? [`Only the candidate finished ${inCases(gained)}.`] : []),
+    ...(unchanged ? [`Both finished without a finding ${inCases(unchanged)}.`] : []),
   ];
 }
 
@@ -207,10 +218,9 @@ function createReport({ data, marks, find, findAll, stamp, setText, select, seek
     buttonAt(current).tabIndex = 0;
   }
 
-  // The case under the pointer or with the focus, or what the numbers mean.
+  // The case under the pointer or with the focus.
   function tell(place) {
-    setText(detail, place ? `${titleOf(place)}. ${describe(caseAt(place), pairAt(place), true)}`
-      : (FINDINGS[category] ?? ALL).cue);
+    setText(detail, place ? `${titleOf(place)}. ${describe(caseAt(place), pairAt(place), true)}` : "");
   }
 
   function settle() {
@@ -220,10 +230,13 @@ function createReport({ data, marks, find, findAll, stamp, setText, select, seek
   function choose(newCategory) {
     category = newCategory;
     matrix.dataset.category = category;
+    const { cue, action, kind } = FINDINGS[category] ?? ALL;
+    setText(find("#cue", overview), cue);
+    setText(find("#action", overview), action);
     rows.forEach(({ count, buttons }, track) => {
       const listed = cases[track].filter(({ findings }) =>
         (category === "all" ? findings.length : findings.includes(category)));
-      setText(count, `${listed.length} of ${buttons.length}`);
+      setText(count, `${listed.length} ${kind}`);
       buttons.forEach((button, delay) => {
         const place = [track, delay];
         button.classList.toggle("other", !isListed(category, caseAt(place)));

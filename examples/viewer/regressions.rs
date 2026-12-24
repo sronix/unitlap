@@ -17,7 +17,7 @@ mod example {
         super::compare(
             [BASELINE, CANDIDATE]
                 .map(|lookahead| [format!("{lookahead} m lookahead"), format!("{lookahead} m")]),
-            format!("Both speed up to {SPEED} m/s and hold it."),
+            format!("Target speed {SPEED} m/s"),
             || driver(baseline),
             || driver(candidate),
         )

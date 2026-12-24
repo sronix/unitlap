@@ -5,10 +5,10 @@ use unitlap::{Comparison, Controller, DriveCommand, Observation, Pair, PurePursu
 /// Lookahead of the two controllers in m, which is all that differs between them.
 const BASELINE: f64 = 4.0;
 const CANDIDATE: f64 = 3.0;
-/// Speed in m/s that both of them reach and hold.
+/// Target speed of both in m/s.
 const SPEED: f64 = 11.5;
 
-/// Speeds up to [`SPEED`] and holds it.
+/// Accelerates or brakes to [`SPEED`] and holds it.
 fn driver(mut steering: PurePursuit) -> impl FnMut(&Observation) -> DriveCommand {
     move |observation| {
         let curvature = steering.step(observation).curvature;

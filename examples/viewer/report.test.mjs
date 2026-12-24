@@ -81,18 +81,32 @@ test("numbers belong to the chosen list and never hide a difference", () => {
   assert.deepEqual(shown("closer", items), ["−265", "+48", "−<1", "+20", "0", "", ""]);
 });
 
-test("the notes tell what is in two lists and what is in none", () => {
+test("the notes say what is in two lists and what is in none, for every count", () => {
   const notes = (...entries) => report.notesOn(entries.map(([item]) => item), entries.map(([, pair]) => pair));
-  assert.deepEqual(notes([both, [finish, later]], [both, [finish, later]], [none, [exit, timeout]]), [
-    "2 cases: both slower and with reduced clearance, so in two lists.",
-    "1 case: neither finished, which is in no list.",
+  const [worse, lose, fail] = [[both, [finish, later]], [lost, [finish, exit]], [none, [exit, timeout]]];
+  assert.deepEqual(notes(worse, worse, fail), [
+    "In 2 cases the candidate was slower and came closer to the edge.",
+    "Neither driver finished in 1 case.",
+  ]);
+  assert.deepEqual(notes(worse, lose, fail, fail), [
+    "In 1 case the candidate was slower and came closer to the edge.",
+    "Neither driver finished in 2 cases.",
+  ]);
+  assert.deepEqual(notes(lose), [
+    "In no case was the candidate both slower and closer to the edge.",
+    "At least one driver finished in every case.",
   ]);
   assert.deepEqual(notes([tie, [finish, finish]], [none, [exit, finish]]), [
-    "No regression in any case.",
-    "1 case: both finished without a finding.",
-    "1 case: only the candidate finished.",
+    "There is no regression in any case.",
+    "At least one driver finished in every case.",
+    "Only the candidate finished in 1 case.",
+    "Both finished without a finding in 1 case.",
   ]);
-  assert.deepEqual(notes([lost, [finish, exit]]), []);
+});
+
+test("each list names its numbers and their unit", () => {
+  const cues = Object.values(report.FINDINGS).map(({ cue }) => cue);
+  assert.deepEqual(cues, ["Candidate end in s", "Extra time in ms", "Minimum clearance change in mm"]);
 });
 
 test("the scale does not call its largest differences better or worse", () => {

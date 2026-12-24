@@ -58,7 +58,7 @@ fn the_report_has_the_example_on_every_track_at_every_delay() {
     assert_eq!(tracks, Track::ALL);
 
     let json = page.to_json();
-    assert!(json.contains(r#""report":{"setting":"Both speed up to 11.5 m/s and hold it.","#));
+    assert!(json.contains(r#""report":{"setting":"Target speed 11.5 m/s","#));
     let mut shown = json.split("{\"delay\":").skip(1);
     let mut all_cases = cases(&page).into_iter();
     for (track, drives) in &page.tracks {

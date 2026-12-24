@@ -686,9 +686,10 @@ have a changing speed:
 cargo run --locked --example viewer -- a.log b.log > pair.html
 ```
 
-Two arguments are always files, also if one is named like an option. The page calls them Run A and Run B and does not contain the file names. If a log cannot be
-used, the reason goes to standard error, nothing goes to standard output and the exit
-status is not 0. The shell has emptied the output file by then.
+Two arguments are always files, also if one is named like an option. The page calls them
+Run A and Run B and does not contain the file names. If a log cannot be used, the reason goes
+to standard error, nothing goes to standard output and the exit status is not 0. The shell has
+emptied the output file by then.
 
 - **Moving in time:** drag the timeline or a plot, or press an exit, finish, recorded
   checkpoint or lowest clearance to go exactly there. An exit is always the lowest
@@ -732,8 +733,8 @@ drives at a time and only the built-in tracks.
 ### Find regressions in a browser
 
 With `--regressions` the page begins with a report on the two controllers of
-`examples/compare_drives.rs`, 4 m of lookahead as the baseline and 3 m as the candidate, both
-at 11.5 m/s:
+`examples/compare_drives.rs`, 4 m of lookahead as the baseline and 3 m as the candidate. Both
+target 11.5 m/s:
 
 ```sh
 cargo run --locked --example viewer -- --regressions > regressions.html
@@ -762,7 +763,8 @@ but they are not a pass either.
   not in that list, it opens at the earliest of its own findings. A case without one opens at the
   first exit, or at the start if there is none. The replay has a button for each finding of the
   case. The moments are measured times. They do not say where the drives began to differ or why.
-- **Differences** are candidate minus baseline and exist only if both finished. Time is in whole
+- **Differences** are candidate minus baseline and exist only if both finished. The line above the
+  cases names the numbers in them and their unit. Time is in whole
   milliseconds. Clearance is the difference of the two minimum clearances, which the drives can
   reach at different times. The difference column of the replay is something else: it compares both
   drives at the moment shown.
