@@ -5,6 +5,8 @@ use unitlap::{Controller, DriveCommand, DriveRecording, Outcome, Recording, Samp
 use super::*;
 use crate::data::{self, clearance};
 
+mod regressions;
+
 fn record(track: Track, lookahead: f64, delay_ms: usize) -> Recording {
     let mut controller = PurePursuit::new(lookahead).expect("valid lookahead");
     track.record(&mut controller, delay_ms).expect("valid run")
@@ -580,12 +582,12 @@ fn damaged_logs_with_changing_speed_are_rejected() {
 #[test]
 fn the_pace_page_compares_the_strategies_of_the_example() {
     let comparison = paced().expect("valid runs");
-    let name = |[name, _, _]: [&'static str; 3]| name;
+    let name = |[name, _, _]: data::Label| name;
     assert_eq!(
-        comparison.runs.map(name),
+        comparison.runs.clone().map(name),
         ["hold 11 m/s", "brake for turns"]
     );
-    let baselines: Vec<_> = comparison.baselines.iter().copied().map(name).collect();
+    let baselines: Vec<_> = comparison.baselines.iter().cloned().map(name).collect();
     assert_eq!(baselines, ["hold 11 m/s", "never brake"]);
     assert_eq!(comparison.first, [0, 0]);
     let [(Track::Oval, pairs)] = &comparison.tracks[..] else {
@@ -596,7 +598,7 @@ fn the_pace_page_compares_the_strategies_of_the_example() {
     let json = comparison.to_json();
     let mut shown = json.split("{\"delay\":").skip(1);
     for (baseline, pair) in baselines.iter().zip(pairs) {
-        for (name, drive) in [*baseline, "brake for turns"].iter().zip(pair) {
+        for (name, drive) in [baseline.as_str(), "brake for turns"].iter().zip(pair) {
             let run = drive.run();
             assert_eq!(run.delay_ms, 100);
             let line = format!(
@@ -655,10 +657,14 @@ fn the_page_stands_alone() {
     });
     assert!(documents[0] == documents[1] && documents[0] == documents[2]);
 
-    let document = &documents[0];
+    assert_loads_nothing(&documents[0], 3);
+}
+
+/// Checks a page without its data.
+fn assert_loads_nothing(document: &str, scripts: usize) {
     assert!(document.starts_with("<!DOCTYPE html>"));
     assert!(document.contains("content=\"default-src 'none'; "));
-    for (part, count) in [("<script", 3), ("</script>", 3), ("<style>", 1)] {
+    for (part, count) in [("<script", scripts), ("</script>", scripts), ("<style>", 1)] {
         assert_eq!(document.matches(part).count(), count, "{part}");
     }
     for absent in [

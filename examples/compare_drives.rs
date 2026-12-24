@@ -2,11 +2,17 @@ use std::error::Error;
 
 use unitlap::{Comparison, Controller, DriveCommand, Observation, Pair, PurePursuit, Track};
 
-/// Speeds up to 11.5 m/s and holds it.
+/// Lookahead of the two controllers in m, which is all that differs between them.
+const BASELINE: f64 = 4.0;
+const CANDIDATE: f64 = 3.0;
+/// Target speed of both in m/s.
+const SPEED: f64 = 11.5;
+
+/// Accelerates or brakes to [`SPEED`] and holds it.
 fn driver(mut steering: PurePursuit) -> impl FnMut(&Observation) -> DriveCommand {
     move |observation| {
         let curvature = steering.step(observation).curvature;
-        DriveCommand::new(curvature, 5.0 * (11.5 - observation.speed))
+        DriveCommand::new(curvature, 5.0 * (SPEED - observation.speed))
     }
 }
 
@@ -52,8 +58,8 @@ fn report(track: Track, comparison: &Comparison) -> String {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let baseline = PurePursuit::new(4.0)?;
-    let candidate = PurePursuit::new(3.0)?;
+    let baseline = PurePursuit::new(BASELINE)?;
+    let candidate = PurePursuit::new(CANDIDATE)?;
     for &track in Track::ALL {
         let comparison = track.compare_drives(|| driver(baseline), || driver(candidate))?;
         print!("{}", report(track, &comparison));

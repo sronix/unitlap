@@ -2,11 +2,14 @@
 //!
 //! Without arguments the page holds the original and the revised controller on every
 //! built-in track at every steering delay. With `--pace` it holds the strategies of
-//! `examples/pace.rs`, and with the paths of two saved logs those two drives. Everything
-//! it shows is measured here, and its scripts only look it up.
+//! `examples/pace.rs`, and with the paths of two saved logs those two drives. With
+//! `--regressions` it begins with a report on the controllers of
+//! `examples/compare_drives.rs`. Everything it shows is measured here, and its scripts only
+//! look it up.
 
 mod course;
 mod data;
+mod regressions;
 
 use std::ffi::OsString;
 use std::fs::File;
@@ -23,6 +26,7 @@ use data::{Comparison, Drive};
 const USAGE: &str = "\
 Usage: cargo run --locked --example viewer > viewer.html
        cargo run --locked --example viewer -- --pace > pace.html
+       cargo run --locked --example viewer -- --regressions > regressions.html
        cargo run --locked --example viewer -- a.log b.log > pair.html";
 
 /// The drives that the page opens with.
@@ -38,7 +42,7 @@ const USAGE_ERROR: u8 = 2;
 fn main() -> ExitCode {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let Some(comparison) = requested(&args) else {
-        eprintln!("viewer: expected no arguments, --pace or two logs\n{USAGE}");
+        eprintln!("viewer: expected no arguments, --pace, --regressions or two logs\n{USAGE}");
         return ExitCode::from(USAGE_ERROR);
     };
     let written = comparison.and_then(|comparison| {
@@ -65,6 +69,7 @@ fn requested(args: &[OsString]) -> Option<Result<Comparison, String>> {
     match args {
         [] => Some(built_in()),
         [option] if option == "--pace" => Some(paced()),
+        [option] if option == "--regressions" => Some(regressions::experiment()),
         // Two arguments are always files, whatever their names look like.
         [a, b] => Some(saved(a, b)),
         _ => None,
@@ -94,7 +99,8 @@ fn built_in() -> Result<Comparison, String> {
         runs: [
             ["2 m lookahead", "2 m", "original"],
             ["4 m lookahead", "4 m", "revised"],
-        ],
+        ]
+        .map(|label| label.map(String::from)),
         baselines: Vec::new(),
         first: [
             position(Track::ALL.iter().position(|&track| track == FIRST_TRACK)),
@@ -102,6 +108,7 @@ fn built_in() -> Result<Comparison, String> {
         ],
         delays,
         tracks,
+        report: None,
     })
 }
 
@@ -125,7 +132,7 @@ mod pace {
 /// Braking for the turns, beside each of the strategies that do not.
 fn paced() -> Result<Comparison, String> {
     let [hold, brake, never] = pace::record().map_err(|error| error.to_string())?;
-    let label = |name: &'static str| [name, name.split(' ').next().unwrap_or(name), ""];
+    let label = |name: &str| [name, name.split(' ').next().unwrap_or(name), ""].map(String::from);
     let pair = |baseline| [Drive::Paced(baseline), Drive::Paced(brake.1.clone())];
     Ok(Comparison {
         runs: [label(hold.0), label(brake.0)],
@@ -133,6 +140,7 @@ fn paced() -> Result<Comparison, String> {
         first: [0, 0],
         delays: Vec::new(),
         tracks: vec![(brake.1.track(), vec![pair(hold.1), pair(never.1)])],
+        report: None,
     })
 }
 
@@ -182,16 +190,26 @@ fn pair(drives: [Drive; 2]) -> Result<Comparison, String> {
         ));
     }
     Ok(Comparison {
-        runs: [["Run A", "A", ""], ["Run B", "B", ""]],
+        runs: [["Run A", "A", ""], ["Run B", "B", ""]].map(|label| label.map(String::from)),
         baselines: Vec::new(),
         first: [0, 0],
         delays: Vec::new(),
         tracks: vec![(track, vec![drives])],
+        report: None,
     })
 }
 
 fn page(comparison: &Comparison) -> String {
+    // Only a page with a report contains anything for it.
+    let [report, report_style] = if comparison.report.is_some() {
+        [include_str!("report.html"), include_str!("report.css")]
+    } else {
+        [""; 2]
+    };
     include_str!("page.html")
+        .replace("{{report}}", report)
+        .replace("{{report_style}}", report_style)
+        .replace("{{report_script}}", include_str!("report.js"))
         .replace("{{style}}", include_str!("style.css"))
         .replace("{{model}}", include_str!("model.js"))
         .replace("{{page}}", include_str!("page.js"))

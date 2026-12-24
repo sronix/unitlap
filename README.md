@@ -513,6 +513,9 @@ right corner: 3 lost, 16 slower, 8 closer to the edge, at 21 delays
   comparison. The error names the controller, the delay and the cause but not the track.
   Leaving the road and timing out are results.
 
+To look at every pair of this example and replay the drives behind a finding, open the
+[regression report](#find-regressions-in-a-browser).
+
 A faster lap can pass closer to the edge, so decide which of the two matters to you. The
 results hold for this simulation, these tracks and the sampled delays only.
 
@@ -683,9 +686,10 @@ have a changing speed:
 cargo run --locked --example viewer -- a.log b.log > pair.html
 ```
 
-The page calls them Run A and Run B and does not contain the file names. If a log cannot be
-used, the reason goes to standard error, nothing goes to standard output and the exit
-status is not 0. The shell has emptied the output file by then.
+Two arguments are always files, also if one is named like an option. The page calls them
+Run A and Run B and does not contain the file names. If a log cannot be used, the reason goes
+to standard error, nothing goes to standard output and the exit status is not 0. The shell has
+emptied the output file by then.
 
 - **Moving in time:** drag the timeline or a plot, or press an exit, finish, recorded
   checkpoint or lowest clearance to go exactly there. An exit is always the lowest
@@ -725,6 +729,74 @@ the table follows the speed and the acceleration:
 
 The scripts look up values and simulate nothing. The page needs JavaScript. It shows two
 drives at a time and only the built-in tracks.
+
+### Find regressions in a browser
+
+With `--regressions` the page begins with a report on the two controllers of
+`examples/compare_drives.rs`, 4 m of lookahead as the baseline and 3 m as the candidate. Both
+target 11.5 m/s:
+
+```sh
+cargo run --locked --example viewer -- --regressions > regressions.html
+```
+
+The file has all 168 drives in about 23 MB and works offline like the others. The report shows
+the four tracks by the 21 steering delays, 84 cases, and three lists that you can highlight:
+
+| List | Cases | Contains | A case opens at |
+| --- | ---: | --- | --- |
+| Lost finishes | 9 | only the baseline finished; the candidate left the road or timed out | the end of the candidate's drive |
+| Slower finishes | 68 | both finished, the candidate later | the baseline's finish, with the candidate still on its way |
+| Reduced clearance | 30 | both finished, the candidate's minimum clearance is smaller | the candidate's minimum clearance |
+
+These are `lost_finishes()`, `slower_finishes()` and `reduced_clearance()` of `compare_drives`,
+[without a tolerance](#catch-a-regression-with-changing-speed). The limits of 50 ms and 0.10 m in
+the test above do not apply here. The lists overlap: all 30 cases with reduced clearance are also
+slower. In seven cases neither controller finished. Those are in no list, because nothing was lost,
+but they are not a pass either.
+
+- **Choosing a case:** press it to replay both drives side by side, with the controls described
+  above. The Tab key reaches one case, and the arrow keys, Home and End move to the others. Any case
+  can be opened, also one outside the highlighted list. **← Report** goes back to the same case and
+  list, scrolled into view, and stops the playback. The Back button of the browser leaves the page
+  instead.
+- **Where it opens:** at the moment of the highlighted list. If all cases are shown, or the case is
+  not in that list, it opens at the earliest of its own findings. A case without one opens at the
+  first exit, or at the start if there is none. The replay has a button for each finding of the
+  case. The moments are measured times. They do not say where the drives began to differ or why.
+- **Differences** are candidate minus baseline and exist only if both finished. The line above the
+  cases names the numbers in them and their unit. Time is in whole milliseconds. Clearance is the
+  difference of the two minimum clearances, which the drives can reach at different times. The
+  difference column of the replay is something else: it compares both drives at the moment shown.
+- **Rounding:** lists and differences come from the unrounded results. A clearance difference is
+  then rounded to 1 mm, so it can be 1 mm off from the difference of the two rounded minima beside
+  it. Under 1 mm it keeps its digits, and in the overview it reads `<1` with its sign, never 0.
+- **Bars** show both differences on linear scales. The longest one of each kind is the largest
+  difference in the report, whether the candidate was worse or better. Filled bars are findings, and
+  open ones mean that the candidate was better. A bar is at least 6 px long, so the shortest ones
+  show only the direction. The numbers tell how large a difference is.
+
+To try other values, change `BASELINE`, `CANDIDATE` or `SPEED` in `examples/compare_drives.rs`. The
+report and its names follow. For your own controllers, change `experiment` in
+`examples/viewer/regressions.rs`. It needs a long and a short name for each, a sentence about what
+they share, and two closures, which can return different types:
+
+```rust,ignore
+pub fn experiment() -> Result<Comparison, String> {
+    compare(
+        [["trusted driver", "trusted"], ["new driver", "new"]].map(|names| names.map(String::from)),
+        "Both brake for the turns.".to_owned(),
+        || trusted_driver(),
+        || new_driver(),
+    )
+}
+```
+
+Each closure is called twice for every track and delay, first for the comparison and then to record
+the drive for the replay. It has to return a controller that starts fresh and always drives the
+same. If the recorded result is not exactly that of the comparison, or if a request is not a finite
+number, the error names the track, the controller and the delay, and no page is written. The tests
+fix the results of the example, so some of them fail after such a change.
 
 ## The experiment
 
@@ -807,12 +879,13 @@ speed are checked against the equations of motion, recorded and replayed, and al
 checks every 0.5 ms.
 The files in `tests/` other than `cli.rs` use only the public interface.
 
-The tests of `examples/viewer` compare every number in the page with the recordings. The
-lookups and the playback in its `model.js` have their own tests, which need Node.js and are
-not part of CI:
+The tests of `examples/viewer` compare every number in the page with the recordings, and the
+report with `compare_drives` in all 84 cases. The lookups and the playback in its `model.js` and
+the words and times in its `report.js` have their own tests, which need Node.js and are not part
+of CI:
 
 ```sh
-node --test examples/viewer/model.test.mjs
+node --test examples/viewer/model.test.mjs examples/viewer/report.test.mjs
 ```
 
 `docs/corner-replay.svg` is printed by `examples/render_replay.rs`. Changes to that
