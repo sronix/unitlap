@@ -152,8 +152,9 @@ fn the_candidate_loses_no_finish() -> Result<(), Box<dyn Error>> {
 }
 ```
 
-Swap `2.0` and `4.0` to see it fail. The message names each delay and what both
-controllers did there:
+To see it fail, swap `2.0` and `4.0` in `tests/regression.rs` and run
+`cargo test --locked --test regression`. The message names each delay and what
+both controllers did there:
 
 ```text
 lost finishes:
@@ -165,9 +166,9 @@ lost finishes:
 ```
 
 To test your own controller, keep the version you trust as the baseline. The two
-can be different types. `compare` calls the closure again for every drive, so
-create a controller that has memory inside it, as in
-`|| Damped { previous_error: None }`.
+can be different types. `compare` calls the closure again for every drive. Build
+fresh state inside each closure, as in `|| Damped { previous_error: None }`. State
+that a closure shares between drives carries over.
 
 - **`lost_finishes()`** has the delays at which only the baseline finished, and
   **`gained_finishes()`** those at which only the candidate did, each with both
