@@ -3,7 +3,7 @@
 use std::error::Error;
 use std::fmt;
 
-use crate::corner::{self, Pose};
+use crate::track::{Pose, Track};
 
 /// A steering strategy.
 ///
@@ -39,24 +39,60 @@ pub trait Controller {
 /// What a controller knows at one control tick.
 ///
 /// It does not include the steering delay or the requests still waiting.
+///
+/// The simulation makes these. To call a controller by hand, use [`new`](Self::new)
+/// for the reference track or [`Track::observation`] for any track:
+///
+/// ```
+/// use unitlap::{Controller, Observation, Pose, PurePursuit, Track};
+///
+/// let pose = Pose { x: 0.0, y: 0.0, heading: 0.0 };
+/// let mut controller = PurePursuit::new(4.0)?;
+///
+/// // This was `Observation { pose, speed: 11.0 }` before there were several tracks.
+/// let left = controller.step(&Observation::new(pose, 11.0));
+/// assert!(left.curvature > 0.0);
+///
+/// let right = controller.step(&Track::RightCorner.observation(pose, 11.0));
+/// assert!(right.curvature < 0.0);
+/// # Ok::<(), unitlap::InvalidLookahead>(())
+/// ```
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Observation {
     /// Current position and heading.
     pub pose: Pose,
     /// Speed in m/s, constant during a run.
     pub speed: f64,
+    /// The track that [`target`](Self::target) follows.
+    track: Track,
 }
 
 impl Observation {
+    /// An observation on [`Track::LeftCorner`], the reference track.
+    pub fn new(pose: Pose, speed: f64) -> Self {
+        Track::LeftCorner.observation(pose, speed)
+    }
+
     /// The `(x, y)` centerline point `lookahead` metres past the one nearest to
-    /// the vehicle.
+    /// the vehicle, on the track of this observation.
     ///
     /// Zero gives the nearest point itself and negative values give points
     /// behind it. If several points are equally near, the one that comes first
     /// along the course counts. The straights continue without end in both
     /// directions.
     pub fn target(&self, lookahead: f64) -> (f64, f64) {
-        corner::target(self.pose.x, self.pose.y, lookahead)
+        self.track.target(self.pose.x, self.pose.y, lookahead)
+    }
+}
+
+impl Track {
+    /// What a controller on this track sees at `pose` and `speed` in m/s.
+    pub fn observation(self, pose: Pose, speed: f64) -> Observation {
+        Observation {
+            pose,
+            speed,
+            track: self,
+        }
     }
 }
 
@@ -142,14 +178,12 @@ mod tests {
     #[test]
     fn pure_pursuit_steers_along_the_arc_through_the_target() {
         let curvature_at = |y| {
-            let observation = Observation {
-                pose: Pose {
-                    x: -10.0,
-                    y,
-                    heading: 0.0,
-                },
-                speed: 10.0,
+            let pose = Pose {
+                x: -10.0,
+                y,
+                heading: 0.0,
             };
+            let observation = Observation::new(pose, 10.0);
             let mut controller = PurePursuit::new(2.0).expect("valid lookahead");
             controller.step(&observation).curvature
         };

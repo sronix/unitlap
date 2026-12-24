@@ -2,9 +2,9 @@
 //! a log.
 
 use crate::controller::{Command, Controller, Observation};
-use crate::corner::Pose;
 use crate::log::{self, ReplayError};
 use crate::sim::{self, CONTROL_PERIOD_MS, Observer, Run, RunError, SAMPLES_PER_CONTROL};
+use crate::track::{Pose, Track};
 
 /// The vehicle at one position check.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -35,9 +35,10 @@ pub struct Control {
 
 /// A drive with every state and steering value.
 ///
-/// Made by [`record`] and [`replay`].
+/// Made by [`record`], [`Track::record`] and [`replay`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Recording {
+    track: Track,
     run: Run,
     speed: f64,
     samples: Vec<Sample>,
@@ -45,14 +46,19 @@ pub struct Recording {
 }
 
 impl Recording {
+    /// The track that the drive took place on.
+    pub fn track(&self) -> Track {
+        self.track
+    }
+
     /// The result at the recorded [`speed`](Self::speed). At 11 m/s it equals
-    /// what [`simulate`](crate::simulate) returns.
+    /// what [`Track::simulate`] returns for the same track.
     pub fn run(&self) -> Run {
         self.run
     }
 
-    /// Constant speed in m/s: 11, or 9.5 when replaying a log of the study's
-    /// rival.
+    /// Constant speed in m/s: 11, or 9.5 when replaying a log at the speed of
+    /// the study's rival.
     pub fn speed(&self) -> f64 {
         self.speed
     }
@@ -80,22 +86,30 @@ impl Recording {
     /// | Bytes | Content |
     /// | --- | --- |
     /// | 0..8 | `unitlap` and a zero byte |
-    /// | 8..10 | Format version, 1 |
+    /// | 8..10 | Format version, which names the track |
     /// | 10..12 | Steering delay in ms |
-    /// | 12..20 | Speed in m/s |
+    /// | 12..20 | Speed in m/s, 11 or 9.5 |
     /// | 20..22 | Number of requests |
     /// | 22.. | Requested curvatures in 1/m, one per control tick |
     ///
     /// Integers are unsigned 16-bit and the other numbers are IEEE 754 doubles,
     /// all little-endian. The version also stands for everything that the log
-    /// does not store: the course, the start, the timing and the vehicle model.
+    /// does not store: the track, the start, the timing and the vehicle model. The
+    /// layout is the same in every version, and these numbers keep their meaning:
+    ///
+    /// | Version | Track |
+    /// | --- | --- |
+    /// | 1 | [`Track::LeftCorner`] |
+    /// | 2 | [`Track::RightCorner`] |
+    /// | 3 | [`Track::SBend`] |
     pub fn to_log(&self) -> Vec<u8> {
         let requests = self.controls.iter().map(|control| control.requested);
-        log::encode(self.speed, self.run.delay_ms, requests)
+        log::encode(self.track, self.speed, self.run.delay_ms, requests)
     }
 }
 
-/// Drives the corner like [`simulate`](crate::simulate) and keeps the history.
+/// Drives the reference track like [`simulate`](crate::simulate) and keeps the
+/// history. See [`Track::record`] for the other tracks.
 ///
 /// The controller sees the same observations at the same ticks, and the result
 /// and the errors are the same.
@@ -120,10 +134,35 @@ pub fn record(
     controller: &mut (impl Controller + ?Sized),
     delay_ms: usize,
 ) -> Result<Recording, RunError> {
-    record_at(controller, sim::REFERENCE_SPEED, delay_ms)
+    Track::LeftCorner.record(controller, delay_ms)
 }
 
-/// Drives the corner again from a log made by [`Recording::to_log`].
+impl Track {
+    /// Drives this track like [`simulate`](Self::simulate) and keeps the history.
+    ///
+    /// ```
+    /// use unitlap::{PurePursuit, Track, replay};
+    ///
+    /// let recording = Track::SBend.record(&mut PurePursuit::new(2.0)?, 160)?;
+    /// // The log says which track it belongs to.
+    /// assert_eq!(replay(&recording.to_log())?.track(), Track::SBend);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`simulate`](Self::simulate), and no partial
+    /// recording.
+    pub fn record(
+        self,
+        controller: &mut (impl Controller + ?Sized),
+        delay_ms: usize,
+    ) -> Result<Recording, RunError> {
+        record_at(controller, self, sim::REFERENCE_SPEED, delay_ms)
+    }
+}
+
+/// Drives the recorded track again from a log made by [`Recording::to_log`].
 ///
 /// This repeats the simulation with the logged requests in place of a
 /// controller. With the same build of this crate on the same target, the new
@@ -147,7 +186,7 @@ pub fn record(
 ///
 /// # Errors
 ///
-/// Returns an error if the bytes are not a complete log in the supported
+/// Returns an error if the bytes are not a complete log in a supported
 /// version, if the settings or a request are not valid, or if the number of
 /// requests is not exactly what the drive uses. The size is checked before
 /// anything is allocated or simulated.
@@ -159,6 +198,7 @@ pub fn replay(log: &[u8]) -> Result<Recording, ReplayError> {
             let command = requests.next().map(|curvature| Command { curvature });
             command.ok_or(ReplayError::MissingRequests)
         },
+        log.track,
         log.speed,
         log.delay_ms,
     )?;
@@ -170,11 +210,13 @@ pub fn replay(log: &[u8]) -> Result<Recording, ReplayError> {
 
 fn record_at(
     controller: &mut (impl Controller + ?Sized),
+    track: Track,
     speed: f64,
     delay_ms: usize,
 ) -> Result<Recording, RunError> {
     capture(
         |observation| Ok(controller.step(observation)),
+        track,
         speed,
         delay_ms,
     )
@@ -182,6 +224,7 @@ fn record_at(
 
 fn capture<E: From<RunError>>(
     request: impl FnMut(&Observation) -> Result<Command, E>,
+    track: Track,
     speed: f64,
     delay_ms: usize,
 ) -> Result<Recording, E> {
@@ -189,12 +232,14 @@ fn capture<E: From<RunError>>(
     let mut history = History::default();
     let run = sim::drive_observed(
         request,
+        track,
         speed,
         delay_controls,
         SAMPLES_PER_CONTROL,
         &mut history,
     )?;
     Ok(Recording {
+        track,
         run,
         speed,
         samples: history.samples,
@@ -244,8 +289,13 @@ mod tests {
             for run in &sweep.runs {
                 let case = format!("{} at {} ms", driver.name, run.delay_ms);
                 let mut controller = PurePursuit::new(driver.lookahead).expect("valid lookahead");
-                let recording =
-                    record_at(&mut controller, driver.speed, run.delay_ms).expect("valid run");
+                let recording = record_at(
+                    &mut controller,
+                    Track::LeftCorner,
+                    driver.speed,
+                    run.delay_ms,
+                )
+                .expect("valid run");
                 assert_eq!(recording.run(), *run, "{case}");
                 assert_eq!(recording.speed(), driver.speed, "{case}");
                 let min_clearance = recording
@@ -270,7 +320,7 @@ mod tests {
     #[test]
     fn a_timeout_is_recorded_to_the_last_check() {
         let mut controller = PurePursuit::new(2.0).expect("valid lookahead");
-        let recording = record_at(&mut controller, 1.0, 0).expect("valid run");
+        let recording = record_at(&mut controller, Track::LeftCorner, 1.0, 0).expect("valid run");
         assert_eq!(recording.run().outcome, Outcome::Timeout);
         assert_eq!(recording.samples().len(), 15_001);
         assert_eq!(recording.samples()[15_000].time_ms, 15_000);

@@ -1,7 +1,7 @@
-//! Tests steering controllers in one simulated corner.
+//! Tests steering controllers on simulated tracks.
 //!
 //! Implement [`Controller`] and pass it to [`simulate`] with a steering delay to
-//! find out whether it finishes the corner, how long it takes and how close it
+//! find out whether it finishes the course, how long it takes and how close it
 //! comes to the road edge. [`PurePursuit`] is the reference controller, and
 //! [`study`] holds the experiment that the `unitlap` command prints.
 //!
@@ -12,9 +12,15 @@
 //! [`compare`] drives two controllers at every supported delay and lists the
 //! finishes that one of them loses or gains.
 //!
-//! The course is a 25 m straight, a 90° left turn with a 15 m centerline radius
-//! and a 35 m straight, on a road 4 m wide. The vehicle is a disk with a 0.9 m
-//! radius that starts on the centerline and moves at constant speed.
+//! The free functions [`simulate`], [`compare`] and [`record`] drive on the left
+//! corner, [`Track::LeftCorner`]: a 25 m straight, a 90° left turn with a 15 m
+//! centerline radius and a 35 m straight, on a road 4 m wide. To drive on any
+//! built-in track, among them a tighter right turn and an S-bend, use the methods
+//! [`Track::simulate`], [`Track::compare`] and [`Track::record`]. [`replay`] takes
+//! the track from the log, so it has no such method.
+//!
+//! The vehicle is a disk with a 0.9 m radius that starts on the centerline and moves
+//! at constant speed.
 
 #![warn(missing_docs)]
 
@@ -25,15 +31,15 @@ struct Readme;
 
 mod comparison;
 mod controller;
-mod corner;
 mod log;
 mod recording;
 mod sim;
 pub mod study;
+mod track;
 
 pub use comparison::{CompareError, Comparison, Pair, Side, compare};
 pub use controller::{Command, Controller, InvalidLookahead, Observation, PurePursuit};
-pub use corner::Pose;
 pub use log::ReplayError;
 pub use recording::{Control, Recording, Sample, record, replay};
 pub use sim::{CONTROL_PERIOD_MS, MAX_DELAY_MS, Outcome, Run, RunError, simulate};
+pub use track::{Pose, Track};

@@ -184,10 +184,7 @@ fn targets_start_from_the_nearest_centerline_point() {
         (-10.0, 1.0, 4.0, (-6.0, 0.0)),
         (-10.0, 1.0, -4.0, (-14.0, 0.0)),
     ] {
-        let observation = Observation {
-            pose: Pose { x, y, heading: 0.0 },
-            speed: 11.0,
-        };
+        let observation = Observation::new(Pose { x, y, heading: 0.0 }, 11.0);
         let target = observation.target(lookahead);
         let distance = (target.0 - expected.0).hypot(target.1 - expected.1);
         assert!(distance < 1e-9, "({x}, {y}) + {lookahead}: {target:?}");

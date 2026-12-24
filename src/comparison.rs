@@ -4,7 +4,8 @@ use std::error::Error;
 use std::fmt;
 
 use crate::controller::Controller;
-use crate::sim::{CONTROL_PERIOD_MS, MAX_DELAY_MS, Outcome, Run, RunError, simulate};
+use crate::sim::{CONTROL_PERIOD_MS, MAX_DELAY_MS, Outcome, Run, RunError};
+use crate::track::Track;
 
 /// Both drives at one steering delay.
 ///
@@ -43,7 +44,7 @@ impl fmt::Display for Pair {
     }
 }
 
-/// Every pair of drives made by [`compare`].
+/// Every pair of drives made by [`compare`] or [`Track::compare`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Comparison {
     pairs: Vec<Pair>,
@@ -101,7 +102,7 @@ pub struct CompareError {
     pub side: Side,
     /// Steering delay of the drive in milliseconds.
     pub delay_ms: usize,
-    /// The error from [`simulate`].
+    /// The error from [`Track::simulate`].
     pub source: RunError,
 }
 
@@ -117,11 +118,12 @@ impl Error for CompareError {
     }
 }
 
-/// Drives two controllers through the corner at the same steering delays.
+/// Drives two controllers on the reference track, [`Track::LeftCorner`], at the same
+/// steering delays. See [`Track::compare`] for the others.
 ///
 /// The delays run from 0 to [`MAX_DELAY_MS`] in steps of [`CONTROL_PERIOD_MS`],
 /// in increasing order. At each one the baseline drives first, then the
-/// candidate, both through [`simulate`] at 11 m/s. A drive that leaves the road
+/// candidate, both through [`simulate`](crate::simulate) at 11 m/s. A drive that leaves the road
 /// or times out is a result, and the comparison goes on.
 ///
 /// Each factory is called once per drive, just before it, and must return a
@@ -142,35 +144,67 @@ impl Error for CompareError {
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
 ///
-/// The result covers this corner, this speed and the sampled delays only. No
+/// The result covers this track, this speed and the sampled delays only. No
 /// lost finishes here does not mean that the candidate is as good elsewhere.
 ///
 /// # Errors
 ///
-/// Stops at the first drive that [`simulate`] rejects, which happens when a
+/// Stops at the first drive that [`simulate`](crate::simulate) rejects, which happens when a
 /// controller requests a curvature that is not finite. The error names the
 /// controller and the delay. The results before it are not returned.
 pub fn compare<B: Controller, C: Controller>(
-    mut baseline: impl FnMut() -> B,
-    mut candidate: impl FnMut() -> C,
+    baseline: impl FnMut() -> B,
+    candidate: impl FnMut() -> C,
 ) -> Result<Comparison, CompareError> {
-    let pairs = (0..=MAX_DELAY_MS)
-        .step_by(CONTROL_PERIOD_MS)
-        .map(|delay_ms| {
-            let failed = |side| {
-                move |source| CompareError {
-                    side,
-                    delay_ms,
-                    source,
-                }
-            };
-            Ok(Pair {
-                baseline: simulate(&mut baseline(), delay_ms).map_err(failed(Side::Baseline))?,
-                candidate: simulate(&mut candidate(), delay_ms).map_err(failed(Side::Candidate))?,
+    Track::LeftCorner.compare(baseline, candidate)
+}
+
+impl Track {
+    /// Drives two controllers on this track at the same steering delays. Everything
+    /// but the track is as in [`compare`].
+    ///
+    /// ```
+    /// use unitlap::{PurePursuit, Track};
+    ///
+    /// let baseline = PurePursuit::new(2.0)?;
+    /// let candidate = PurePursuit::new(4.0)?;
+    /// for &track in Track::ALL {
+    ///     let comparison = track.compare(|| baseline, || candidate)?;
+    ///     assert_eq!(comparison.lost_finishes().count(), 0, "{track}");
+    /// }
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`compare`]. They do not name the track.
+    pub fn compare<B: Controller, C: Controller>(
+        self,
+        mut baseline: impl FnMut() -> B,
+        mut candidate: impl FnMut() -> C,
+    ) -> Result<Comparison, CompareError> {
+        let pairs = (0..=MAX_DELAY_MS)
+            .step_by(CONTROL_PERIOD_MS)
+            .map(|delay_ms| {
+                let failed = |side| {
+                    move |source| CompareError {
+                        side,
+                        delay_ms,
+                        source,
+                    }
+                };
+                Ok(Pair {
+                    baseline: self
+                        .simulate(&mut baseline(), delay_ms)
+                        .map_err(failed(Side::Baseline))?,
+                    candidate: self
+                        .simulate(&mut candidate(), delay_ms)
+                        .map_err(failed(Side::Candidate))?,
+                })
             })
-        })
-        .collect::<Result<_, _>>()?;
-    Ok(Comparison { pairs })
+            .collect::<Result<_, _>>()?;
+        Ok(Comparison { pairs })
+    }
 }
 
 #[cfg(test)]
@@ -178,7 +212,7 @@ mod tests {
     use super::*;
     use Outcome::{Exit, Finish, Timeout};
 
-    /// No controller times out at 11 m/s on this course, so the outcomes are made
+    /// No controller times out at 11 m/s on these tracks, so the outcomes are made
     /// up. The candidate is always faster, which must not matter.
     #[test]
     fn finishes_are_lost_and_gained_by_outcome_alone() {

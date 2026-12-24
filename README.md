@@ -29,6 +29,7 @@ git clone https://github.com/sronix/unitlap.git
 cd unitlap
 cargo run --locked                    # compare the controllers
 cargo run --locked --example replay   # the last second before the exit
+cargo run --locked --example tracks   # the same comparison on three tracks
 ```
 
 Then try a correction. This controller aims 2 m ahead like the original and damps
@@ -111,7 +112,7 @@ that depends on a local copy of this repository.
 unitlap = { path = "../unitlap" }
 ```
 
-`simulate` drives the corner once at 11 m/s and calls `step` every 10 ms:
+`simulate` drives the left corner once at 11 m/s and calls `step` every 10 ms:
 
 - **It receives** the position, heading and speed, and can ask for the centerline
   point any distance ahead with `target`. It is not told the steering delay.
@@ -178,13 +179,73 @@ that a closure shares between drives carries over.
   error names the controller, the delay and the cause.
 
 `cargo run --locked --example compare` prints what is lost and gained when
-the lookahead changes from 4 m to 2 m. A passing test covers this corner at the
+the lookahead changes from 4 m to 2 m. A passing test covers the left corner at the
 sampled delays. It says nothing about other courses or the delays in between.
+
+## Drive on other tracks
+
+There are three built-in tracks. Each has a 25 m straight before the turns, a 35 m
+straight after them and a road 4 m wide. The vehicle, the speed of 11 m/s and the
+rules are the same on all three.
+
+| Track | Turns (centerline radius) |
+| --- | --- |
+| `Track::LeftCorner` | 90° left (15 m) |
+| `Track::RightCorner` | 90° right (13 m) |
+| `Track::SBend` | 45° left, then 45° right (15 m each) |
+
+`simulate`, `compare` and `record` drive on the left corner. `Track` has methods
+with the same names for any track, so one test can cover all of them:
+
+```rust
+use unitlap::{PurePursuit, Track};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let baseline = PurePursuit::new(2.0)?;
+    let candidate = PurePursuit::new(4.0)?;
+    for &track in Track::ALL {
+        let comparison = track.compare(|| baseline, || candidate)?;
+        for pair in comparison.lost_finishes() {
+            println!("{track}, {pair}");
+        }
+        assert_eq!(comparison.lost_finishes().count(), 0, "{track}");
+    }
+    Ok(())
+}
+```
+
+`cargo run --locked --example tracks` compares these two at all 21 delays:
+
+| Track | 2 m finishes | 4 m finishes | 2 m at 160 ms | 4 m at 160 ms |
+| --- | ---: | ---: | --- | --- |
+| left corner | 16/21 | 21/21 | exit at 4.329 s | finish at 7.600 s |
+| right corner | 17/21 | 21/21 | finish at 7.438 s | finish at 7.326 s |
+| S-bend | 16/21 | 21/21 | exit at 4.074 s | finish at 7.608 s |
+
+With 160 ms of delay, the 2 m lookahead leaves the road on the left corner and the
+S-bend but finishes the tighter right corner, where it first fails at 170 ms. These
+are results on three tracks at the sampled delays. They do not show that 4 m is
+better on every track.
+
+The simulation tells each `Observation` its track, so a controller needs no change.
+Code that builds an `Observation` by hand, for example to test a controller, now
+uses a constructor. Struct update syntax and patterns without `..` no longer
+compile outside the crate either.
+
+```rust
+use unitlap::{Observation, Pose, Track};
+
+let pose = Pose { x: -10.0, y: 0.5, heading: 0.0 };
+// Before: Observation { pose, speed: 11.0 }
+let on_left_corner = Observation::new(pose, 11.0);
+let on_s_bend = Track::SBend.observation(pose, 11.0);
+```
 
 ## Record and replay a drive
 
-`record` takes the same arguments as `simulate` and keeps the whole drive. You can
-save it as a small log, and `replay` drives it again without the controller:
+`record` takes the same arguments as `simulate` and keeps the whole drive. For
+another track, use the method, as in `Track::SBend.record(...)`. You can save it as
+a small log, and `replay` drives it again without the controller:
 
 ```rust,no_run
 use std::fs::File;
@@ -211,6 +272,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+- **`track()`** is the track of the drive. `replay` reads it from the log.
 - **`run()`** is the result at the recorded speed. `record` drives at 11 m/s, like
   `simulate`. `replay` also accepts logs at the 9.5 m/s of the study's `long`
   controller.
@@ -246,8 +308,11 @@ and from 3.8 s on the hardest left the limit allows is not enough to bring it
 back.
 
 The log holds the speed, the delay and every request without rounding, in at most
-12,022 bytes. The course, start, timing and vehicle model are not in it; the
-format version stands for them. `replay` computes everything else again. It
+12,022 bytes. The track, start, timing and vehicle model are not in it; the format
+version stands for them. Version 1 is the left corner, 2 the right corner and 3 the
+S-bend, all with the same layout. These numbers keep their meaning, so logs saved
+before there were several tracks replay as they did. `replay` rejects any other
+version and computes everything else again. It
 checks the log's structure and settings, that every request is finite, and that
 the drive uses exactly the requests in the log. There is no checksum: a log with
 changed values that passes these checks describes a different drive.
@@ -258,6 +323,8 @@ or end the drive at another tick, so that the log is rejected.
 
 ## The experiment
 
+`cargo run --locked` prints this experiment, which uses the left corner only.
+
 | Controller | Speed | Lookahead | Finishes |
 | --- | ---: | ---: | ---: |
 | `short` (original) | 11 m/s | 2 m | 16/21 |
@@ -267,8 +334,8 @@ or end the drive at another tick, so that the log is rejected.
 Each controller drives alone at 21 steering delays, from 0 to 200 ms in 10 ms
 steps.
 
-- **Course:** a 25 m straight, a 90° left turn with a 15 m centerline radius and
-  a 35 m straight. The road is 4 m wide.
+- **Course:** the left corner: a 25 m straight, a 90° left turn with a 15 m
+  centerline radius and a 35 m straight. The road is 4 m wide.
 - **Vehicle:** a disk with a 0.9 m radius that starts on the centerline and moves
   at constant speed. It follows circular arcs.
 - **Steering:** every 10 ms the controller picks the arc through the centerline
@@ -287,8 +354,8 @@ could in principle finish again.
 
 The controller settings were picked by hand, and `revised` was compared on the
 same corner that exposed the failure. The model has no tire slip, braking,
-sensor error or traffic. The results say nothing about other courses or the
-safety of a real vehicle.
+sensor error or traffic. The results say nothing about courses other than the
+three built-in tracks or about the safety of a real vehicle.
 
 ## Command output
 
@@ -317,9 +384,9 @@ its output could not be written. There are two exceptions:
 
 ## Possible next experiments
 
-More tracks could show whether the longer lookahead also helps elsewhere, and
-whether a controller change that keeps every finish on this corner loses one on
-another. This is not scheduled.
+A controller change that keeps every finish on one track could lose one on another.
+The two lookaheads compared here do not show that, but other controllers might. This
+is not scheduled.
 
 ## Checks
 
@@ -335,7 +402,8 @@ RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
 
 The tests fix all 63 outcomes and the times around the first failure. They also
 repeat the sweep with position checks every 0.5 ms, which must keep every outcome
-and move no time by 1 ms or more. All 63 runs are also recorded and replayed.
+and move no time by 1 ms or more. All 63 runs are also recorded and replayed. The
+2 m and 4 m lookaheads go through the same checks on every track.
 The files in `tests/` other than `cli.rs` use only the public interface.
 
 `docs/corner-replay.svg` is printed by `examples/render_replay.rs`. Changes to that

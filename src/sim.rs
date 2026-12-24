@@ -1,4 +1,4 @@
-//! One simulated drive through the corner.
+//! One simulated drive on a track.
 //!
 //! The vehicle is a disk moving at constant speed along circular arcs, so the
 //! only thing a controller chooses is path curvature. All lengths are in metres,
@@ -9,7 +9,7 @@ use std::error::Error;
 use std::fmt;
 
 use crate::controller::{Command, Controller, Observation};
-use crate::corner::{self, Pose};
+use crate::track::{self, Pose, Track};
 
 /// Speed of every run made through [`simulate`], in m/s.
 pub const REFERENCE_SPEED: f64 = 11.0;
@@ -105,7 +105,8 @@ impl fmt::Display for RunError {
 
 impl Error for RunError {}
 
-/// Drives the corner once at 11 m/s.
+/// Drives the reference track, [`Track::LeftCorner`], once at 11 m/s. See
+/// [`Track::simulate`] for the others.
 ///
 /// The controller is asked for a [`Command`](crate::Command) every
 /// [`CONTROL_PERIOD_MS`]. Each command takes effect `delay_ms` after it was
@@ -135,12 +136,37 @@ pub fn simulate(
     controller: &mut (impl Controller + ?Sized),
     delay_ms: usize,
 ) -> Result<Run, RunError> {
-    drive(
-        controller,
-        REFERENCE_SPEED,
-        delay_in_controls(delay_ms)?,
-        SAMPLES_PER_CONTROL,
-    )
+    Track::LeftCorner.simulate(controller, delay_ms)
+}
+
+impl Track {
+    /// Drives this track once at 11 m/s. Everything but the track is as in
+    /// [`simulate`].
+    ///
+    /// ```
+    /// use unitlap::{Outcome, PurePursuit, Track};
+    ///
+    /// let run = Track::SBend.simulate(&mut PurePursuit::new(4.0)?, 100)?;
+    /// assert_eq!(run.outcome, Outcome::Finish);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// Returns the same errors as [`simulate`].
+    pub fn simulate(
+        self,
+        controller: &mut (impl Controller + ?Sized),
+        delay_ms: usize,
+    ) -> Result<Run, RunError> {
+        drive(
+            controller,
+            self,
+            REFERENCE_SPEED,
+            delay_in_controls(delay_ms)?,
+            SAMPLES_PER_CONTROL,
+        )
+    }
 }
 
 /// Converts a supported steering delay to control periods.
@@ -165,17 +191,19 @@ impl Observer for () {
     fn control(&mut self, _: usize, _: f64, _: f64) {}
 }
 
-/// Drives the corner once, applying each steering request `delay_controls`
+/// Drives `track` once, applying each steering request `delay_controls`
 /// control periods after it was made. The steering is straight until the first
 /// request arrives. The numbers are not checked, so this stays inside the crate.
 pub(crate) fn drive(
     controller: &mut (impl Controller + ?Sized),
+    track: Track,
     speed: f64,
     delay_controls: usize,
     samples_per_control: usize,
 ) -> Result<Run, RunError> {
     drive_observed(
         |observation| Ok(controller.step(observation)),
+        track,
         speed,
         delay_controls,
         samples_per_control,
@@ -187,6 +215,7 @@ pub(crate) fn drive(
 /// which may fail, and reports every state and control tick to `observer`.
 pub(crate) fn drive_observed<E: From<RunError>>(
     mut request: impl FnMut(&Observation) -> Result<Command, E>,
+    track: Track,
     speed: f64,
     delay_controls: usize,
     samples_per_control: usize,
@@ -196,10 +225,10 @@ pub(crate) fn drive_observed<E: From<RunError>>(
     let step = speed / samples_per_second as f64;
     let max_curvature = MAX_LATERAL_ACCELERATION / speed.powi(2);
 
-    let mut pose = corner::START;
+    let mut pose = track::START;
     let mut pending = VecDeque::from(vec![0.0; delay_controls]);
     let mut curvature = 0.0;
-    let mut min_clearance = corner::clearance(pose.x, pose.y);
+    let mut min_clearance = track.clearance(pose.x, pose.y);
     observer.sample(0, pose, min_clearance);
 
     let result = |outcome, seconds, min_clearance| {
@@ -213,7 +242,7 @@ pub(crate) fn drive_observed<E: From<RunError>>(
 
     for sample in 0..TIMEOUT_SECONDS * samples_per_second {
         if sample % samples_per_control == 0 {
-            let requested = request(&Observation { pose, speed })?.curvature;
+            let requested = request(&track.observation(pose, speed))?.curvature;
             if !requested.is_finite() {
                 return Err(RunError::InvalidCommand {
                     curvature: requested,
@@ -228,13 +257,13 @@ pub(crate) fn drive_observed<E: From<RunError>>(
         pose = pose.advance(step, curvature);
 
         let seconds = (sample + 1) as f64 / samples_per_second as f64;
-        let clearance = corner::clearance(pose.x, pose.y);
+        let clearance = track.clearance(pose.x, pose.y);
         min_clearance = min_clearance.min(clearance);
         observer.sample(sample + 1, pose, clearance);
         if clearance < 0.0 {
             return result(Outcome::Exit, seconds, min_clearance);
         }
-        if corner::is_finished(pose.y) {
+        if track.is_finished(pose.x, pose.y) {
             return result(Outcome::Finish, seconds, min_clearance);
         }
     }
@@ -311,7 +340,14 @@ mod tests {
                 curvature,
                 headings: Vec::new(),
             };
-            drive(&mut controller, 10.0, 0, SAMPLES_PER_CONTROL).expect("valid commands");
+            drive(
+                &mut controller,
+                Track::LeftCorner,
+                10.0,
+                0,
+                SAMPLES_PER_CONTROL,
+            )
+            .expect("valid commands");
             assert!(controller.headings.len() > 10);
             for pair in controller.headings.windows(2) {
                 assert_close(pair[1] - pair[0], limited * 0.1);
@@ -322,7 +358,14 @@ mod tests {
     #[test]
     fn a_slow_controller_times_out() {
         let mut controller = PurePursuit::new(2.0).expect("valid lookahead");
-        let run = drive(&mut controller, 1.0, 0, SAMPLES_PER_CONTROL).expect("valid commands");
+        let run = drive(
+            &mut controller,
+            Track::LeftCorner,
+            1.0,
+            0,
+            SAMPLES_PER_CONTROL,
+        )
+        .expect("valid commands");
         assert_eq!(run.outcome, Outcome::Timeout);
         assert_close(run.seconds, 15.0);
     }
@@ -332,10 +375,36 @@ mod tests {
         let mut controller = PurePursuit::new(4.0).expect("valid lookahead");
         // No request arrives within ten seconds, so the disk drives straight
         // on until x² + 15² = (15 + 1.1)².
-        let run = drive(&mut controller, 10.0, 1000, SAMPLES_PER_CONTROL).expect("valid commands");
+        let run = drive(
+            &mut controller,
+            Track::LeftCorner,
+            10.0,
+            1000,
+            SAMPLES_PER_CONTROL,
+        )
+        .expect("valid commands");
         let expected = (25.0 + (16.1_f64.powi(2) - 15.0_f64.powi(2)).sqrt()) / 10.0;
         assert_eq!(run.delay_ms, 10_000);
         assert_eq!(run.outcome, Outcome::Exit);
         assert!(run.seconds >= expected && run.seconds < expected + 0.001);
+    }
+
+    #[test]
+    fn halving_the_sampling_interval_changes_no_outcome_on_any_track() {
+        for &track in Track::ALL {
+            for lookahead in [2.0, 4.0] {
+                for delay in 0..=MAX_DELAY_MS / CONTROL_PERIOD_MS {
+                    let [coarse, fine] = [1, 2].map(|factor| {
+                        let mut controller = PurePursuit::new(lookahead).expect("valid lookahead");
+                        let samples = factor * SAMPLES_PER_CONTROL;
+                        drive(&mut controller, track, REFERENCE_SPEED, delay, samples)
+                            .expect("valid commands")
+                    });
+                    let case = format!("{track}, {lookahead} m, {} ms", coarse.delay_ms);
+                    assert_eq!(coarse.outcome, fine.outcome, "{case}");
+                    assert!((coarse.seconds - fine.seconds).abs() < 0.001, "{case}");
+                }
+            }
+        }
     }
 }

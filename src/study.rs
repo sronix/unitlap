@@ -1,8 +1,9 @@
-//! The fixed experiment: three controllers, each at 21 steering delays, and the
-//! comparison of two of them with the third.
+//! The fixed experiment on the reference track: three controllers, each at 21
+//! steering delays, and the comparison of two of them with the third.
 
 use crate::controller::PurePursuit;
 use crate::sim::{self, Outcome, Run};
+use crate::track::Track;
 
 /// Delays run from zero to this many control periods, inclusive.
 const MAX_DELAY_CONTROLS: usize = sim::MAX_DELAY_MS / sim::CONTROL_PERIOD_MS;
@@ -102,8 +103,14 @@ impl Sweep {
         let run = |delay| {
             let mut controller =
                 PurePursuit::new(driver.lookahead).expect("the study's lookaheads are positive");
-            sim::drive(&mut controller, driver.speed, delay, samples_per_control)
-                .expect("the study's lookaheads give finite commands")
+            sim::drive(
+                &mut controller,
+                Track::LeftCorner,
+                driver.speed,
+                delay,
+                samples_per_control,
+            )
+            .expect("the study's lookaheads give finite commands")
         };
         Self {
             runs: (0..=MAX_DELAY_CONTROLS).map(run).collect(),
