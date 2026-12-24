@@ -14,7 +14,7 @@ use crate::drive::{DriveCommand, Ramp};
 use crate::track::{self, Passed, Pose, Progress, Track};
 
 /// Speed of every run made through [`simulate`], and at the start of
-/// [`Track::drive`], in m/s.
+/// [`Track::drive`] and [`Track::record_drive`], in m/s.
 pub const REFERENCE_SPEED: f64 = 11.0;
 /// Speed of the rival controller in the study, in m/s.
 pub const RIVAL_SPEED: f64 = 9.5;
@@ -181,17 +181,17 @@ pub(crate) fn delay_in_controls(delay_ms: usize) -> Result<usize, RunError> {
 /// Follows a drive as it happens. The unit type ignores it.
 pub(crate) trait Observer {
     /// The state after `index` steps, beginning with the initial one.
-    fn sample(&mut self, index: usize, pose: Pose, clearance: f64);
+    fn sample(&mut self, index: usize, pose: Pose, clearance: f64, speed: f64);
     /// The request made at a control tick and the curvature that applies from
     /// that tick to the next.
-    fn control(&mut self, tick: usize, requested: f64, applied: f64);
+    fn control(&mut self, tick: usize, requested: DriveCommand, applied: f64);
     /// The state after `index` steps is the first one at or past a checkpoint.
     fn checkpoint(&mut self, index: usize);
 }
 
 impl Observer for () {
-    fn sample(&mut self, _: usize, _: Pose, _: f64) {}
-    fn control(&mut self, _: usize, _: f64, _: f64) {}
+    fn sample(&mut self, _: usize, _: Pose, _: f64, _: f64) {}
+    fn control(&mut self, _: usize, _: DriveCommand, _: f64) {}
     fn checkpoint(&mut self, _: usize) {}
 }
 
@@ -263,7 +263,7 @@ pub(crate) fn run<E>(
     let mut curvature = 0.0;
     let mut ramp = Ramp::new(speed, 0.0, samples_per_second);
     let mut min_clearance = track.clearance(pose.x, pose.y);
-    observer.sample(0, pose, min_clearance);
+    observer.sample(0, pose, min_clearance, speed);
 
     let result = |outcome, seconds, min_clearance| {
         Ok(Run {
@@ -289,14 +289,14 @@ pub(crate) fn run<E>(
                 .unwrap_or_default()
                 .clamp(-max_curvature, max_curvature);
             let tick = sample / samples_per_control;
-            observer.control(tick, requested.curvature, curvature);
+            observer.control(tick, requested, curvature);
         }
         pose = pose.advance(ramp.distance(sample_in_tick), curvature);
 
         let seconds = (sample + 1) as f64 / samples_per_second as f64;
         let clearance = track.clearance(pose.x, pose.y);
         min_clearance = min_clearance.min(clearance);
-        observer.sample(sample + 1, pose, clearance);
+        observer.sample(sample + 1, pose, clearance, ramp.speed(sample_in_tick + 1));
         if clearance < 0.0 {
             return result(Outcome::Exit, seconds, min_clearance);
         }
@@ -433,8 +433,8 @@ mod tests {
     struct Checkpoints(Vec<usize>);
 
     impl Observer for Checkpoints {
-        fn sample(&mut self, _: usize, _: Pose, _: f64) {}
-        fn control(&mut self, _: usize, _: f64, _: f64) {}
+        fn sample(&mut self, _: usize, _: Pose, _: f64, _: f64) {}
+        fn control(&mut self, _: usize, _: DriveCommand, _: f64) {}
         fn checkpoint(&mut self, index: usize) {
             self.0.push(index);
         }

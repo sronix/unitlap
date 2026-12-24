@@ -6,7 +6,9 @@ use std::error::Error;
 use std::fmt;
 
 use crate::controller::Observation;
-use crate::sim::{self, CONTROLS_PER_SECOND, REFERENCE_SPEED, Run, RunError, SAMPLES_PER_CONTROL};
+use crate::sim::{
+    self, CONTROLS_PER_SECOND, Observer, REFERENCE_SPEED, Run, RunError, SAMPLES_PER_CONTROL,
+};
 use crate::track::Track;
 
 // The limits of the vehicle. The table at `Track::drive` lists them for users.
@@ -22,7 +24,8 @@ const MAX_CURVATURE: f64 = 0.25;
 /// Highest curvature times speed squared in m/s².
 const MAX_LATERAL_ACCELERATION: f64 = 10.0;
 
-/// What a controller asks for at one tick of [`Track::drive`].
+/// What a controller asks for at one tick of [`Track::drive`] or
+/// [`Track::record_drive`].
 ///
 /// ```
 /// use unitlap::DriveCommand;
@@ -54,7 +57,7 @@ impl DriveCommand {
     }
 }
 
-/// Why [`Track::drive`] has no result.
+/// Why [`Track::drive`] or [`Track::record_drive`] has no result.
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub enum DriveError {
@@ -158,8 +161,9 @@ impl Track {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     ///
-    /// The result is a [`Run`] and nothing else. [`record`](Self::record),
-    /// [`compare`](Self::compare) and saved logs are for drives at constant speed.
+    /// The result is a [`Run`] and nothing else. [`record_drive`](Self::record_drive)
+    /// also keeps the history. [`compare`](Self::compare) is for drives at constant
+    /// speed.
     ///
     /// # Errors
     ///
@@ -172,17 +176,33 @@ impl Track {
         mut controller: impl FnMut(&Observation) -> DriveCommand,
         delay_ms: usize,
     ) -> Result<Run, DriveError> {
-        let delay_controls = sim::delay_in_controls(delay_ms)
-            .map_err(|_| DriveError::UnsupportedDelay { delay_ms })?;
-        sim::run(
-            |observation, seconds| finite(controller(observation), seconds),
+        drive_observed(
+            |observation| Ok(controller(observation)),
             self,
-            REFERENCE_SPEED,
-            delay_controls,
-            SAMPLES_PER_CONTROL,
+            delay_ms,
             &mut (),
         )
     }
+}
+
+/// Drives like [`Track::drive`], but takes its requests from any source, which may
+/// fail, and reports every state and control tick to `observer`.
+pub(crate) fn drive_observed<E: From<DriveError>>(
+    mut request: impl FnMut(&Observation) -> Result<DriveCommand, E>,
+    track: Track,
+    delay_ms: usize,
+    observer: &mut impl Observer,
+) -> Result<Run, E> {
+    let delay_controls =
+        sim::delay_in_controls(delay_ms).map_err(|_| DriveError::UnsupportedDelay { delay_ms })?;
+    sim::run(
+        |observation, seconds| Ok(finite(request(observation)?, seconds)?),
+        track,
+        REFERENCE_SPEED,
+        delay_controls,
+        SAMPLES_PER_CONTROL,
+        observer,
+    )
 }
 
 /// Passes on a request made at `seconds` if both of its parts are finite.
@@ -248,6 +268,16 @@ impl Ramp {
         self.end
     }
 
+    /// The speed at the position check `sample` of the tick. Check 0 is its start.
+    #[inline]
+    pub fn speed(&self, sample: usize) -> f64 {
+        if self.steady_step.is_some() {
+            self.start
+        } else {
+            limited(self.unlimited(sample as f64 / self.samples_per_second))
+        }
+    }
+
     /// The highest curvature that stays within the limits for the whole tick.
     #[inline]
     pub fn max_curvature(&self) -> f64 {
@@ -297,7 +327,7 @@ fn limited(speed: f64) -> f64 {
 mod tests {
     use super::*;
     use crate::controller::{Controller, PurePursuit};
-    use crate::sim::{MAX_DELAY_MS, Observer, Outcome};
+    use crate::sim::{MAX_DELAY_MS, Outcome};
     use crate::track::Pose;
 
     /// The strategies of `examples/pace.rs`, which uses this crate by its name.
@@ -316,8 +346,8 @@ mod tests {
     struct Checkpoints(Vec<usize>);
 
     impl Observer for Checkpoints {
-        fn sample(&mut self, _: usize, _: Pose, _: f64) {}
-        fn control(&mut self, _: usize, _: f64, _: f64) {}
+        fn sample(&mut self, _: usize, _: Pose, _: f64, _: f64) {}
+        fn control(&mut self, _: usize, _: DriveCommand, _: f64) {}
         fn checkpoint(&mut self, index: usize) {
             self.0.push(index);
         }

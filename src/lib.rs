@@ -28,8 +28,9 @@
 //! [`study`] drives at 9.5 m/s.
 //!
 //! [`Track::drive`] starts at 11 m/s and lets the controller accelerate and brake as
-//! well, so that it can earn a better time. Such a drive cannot be compared, recorded or
-//! saved as a log.
+//! well, so that it can earn a better time. [`Track::record_drive`] also keeps every
+//! speed and request in a [`DriveRecording`], which has its own log and
+//! [`replay_drive`]. [`compare`] does not take such controllers.
 
 #![warn(missing_docs)]
 
@@ -41,6 +42,7 @@ struct Readme;
 mod comparison;
 mod controller;
 mod drive;
+mod drive_recording;
 mod log;
 mod recording;
 mod sim;
@@ -50,7 +52,8 @@ mod track;
 pub use comparison::{CompareError, Comparison, Pair, Side, compare};
 pub use controller::{Command, Controller, InvalidLookahead, Observation, PurePursuit};
 pub use drive::{DriveCommand, DriveError};
-pub use log::ReplayError;
+pub use drive_recording::{DriveRecording, replay_drive};
+pub use log::{DriveReplayError, ReplayError};
 pub use recording::{Control, Recording, Sample, record, replay};
 pub use sim::{CONTROL_PERIOD_MS, MAX_DELAY_MS, Outcome, Run, RunError, simulate};
 pub use track::{Pose, Track};
