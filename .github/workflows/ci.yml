@@ -26,3 +26,21 @@ jobs:
       - run: cargo doc --locked --no-deps
         env:
           RUSTDOCFLAGS: -D warnings
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Test the viewer's scripts
+        run: |
+          shopt -s failglob # without a test file, node --test would pass
+          node --test examples/viewer/*.test.mjs
+      - name: Write the regression report
+        run: |
+          cargo run --locked --example viewer -- --regressions > "$RUNNER_TEMP/regressions.html"
+          test -s "$RUNNER_TEMP/regressions.html"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unitlap-regressions
+          path: ${{ runner.temp }}/regressions.html
+          if-no-files-found: error
+          retention-days: 7

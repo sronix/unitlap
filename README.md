@@ -776,6 +776,14 @@ but they are not a pass either.
   open ones mean that the candidate was better. A bar is at least 6 px long, so the shortest ones
   show only the direction. The numbers tell how large a difference is.
 
+Successful CI runs of pull requests to `main` also offer this file for up to 7 days. Sign in to
+GitHub with an account that can read the repository, open the run and download
+`unitlap-regressions` under **Artifacts**. Unzip it and open `regressions.html` in a browser. The
+page runs scripts from the pull request, so open it only if you trust that source.
+
+The report compares the two example controllers with each other, both as they are in the revision
+that CI tested. It does not compare the pull request with `main`.
+
 To try other values, change `BASELINE`, `CANDIDATE` or `SPEED` in `examples/compare_drives.rs`. The
 report and its names follow. For your own controllers, change `experiment` in
 `examples/viewer/regressions.rs`. It needs a long and a short name for each, a sentence about what
@@ -869,7 +877,12 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked --all-targets
 cargo test --locked --doc
 RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps
+node --test examples/viewer/*.test.mjs
 ```
+
+Only the last one needs Node.js, and it has no packages to install. CI uses Node.js 26. If all of
+them pass, CI writes the [regression report](#find-regressions-in-a-browser) and keeps it as an
+artifact of the run.
 
 The tests fix all 63 outcomes and the times around the first failure. They also
 repeat the sweep with position checks every 0.5 ms, which must keep every outcome
@@ -881,12 +894,8 @@ The files in `tests/` other than `cli.rs` use only the public interface.
 
 The tests of `examples/viewer` compare every number in the page with the recordings, and the
 report with `compare_drives` in all 84 cases. The lookups and the playback in its `model.js` and
-the words and times in its `report.js` have their own tests, which need Node.js and are not part
-of CI:
-
-```sh
-node --test examples/viewer/model.test.mjs examples/viewer/report.test.mjs
-```
+the words and times in its `report.js` have their own tests, which run in Node.js. No check opens
+the page in a browser, so look at it yourself after changing its layout or controls.
 
 `docs/corner-replay.svg` is printed by `examples/render_replay.rs`. Changes to that
 example, the pure pursuit controller or the simulator can make the image out of
