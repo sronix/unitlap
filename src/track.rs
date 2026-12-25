@@ -12,6 +12,7 @@ use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, SQRT_2};
 use std::fmt;
 
 mod chicane;
+mod exact;
 mod lap;
 mod oval;
 

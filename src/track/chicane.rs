@@ -6,6 +6,7 @@
 
 use std::f64::consts::PI;
 
+use super::exact::{Distance, Position};
 use super::lap::Gate;
 use super::{RoadPosition, START};
 
@@ -15,10 +16,6 @@ const BEND: f64 = 0.643_501_108_793_284_4;
 
 /// Length of a lap.
 pub const LAP: f64 = 27.0 + 30.0 * PI + 30.0 * BEND;
-
-/// Coordinate in metres beyond which distances to the road are too long to compare them
-/// precisely. The road itself is within half of that.
-const FAR: f64 = 100.0;
 
 /// A piece of the centerline and the part of the plane beside it.
 struct Section {
@@ -215,19 +212,11 @@ impl Section {
         }
     }
 
-    /// The nearest point of the section to such a position far away from the road.
-    fn projection(&self, x: f64, y: f64) -> (f64, f64) {
+    /// The same as [`offset`](Self::offset), to compare it without rounding.
+    fn exact_offset(&self, position: Position) -> Distance {
         match self.shape {
-            Shape::Straight { point, .. } => (x, point.1),
-            Shape::Arc { center, radius, .. } => {
-                // Half of each part, because the whole length can be too long for a number.
-                let (dx, dy) = (0.5 * (x - center.0), 0.5 * (y - center.1));
-                let length = dx.hypot(dy);
-                (
-                    center.0 + radius * (dx / length),
-                    center.1 + radius * (dy / length),
-                )
-            }
+            Shape::Straight { point, .. } => position.to_straight(point.1),
+            Shape::Arc { center, radius, .. } => position.to_arc(center, radius),
         }
     }
 
@@ -279,57 +268,51 @@ fn candidates(x: f64, y: f64) -> impl Iterator<Item = &'static Section> {
     })
 }
 
-/// The section with the centerline point nearest to a position, and the distance to it.
-/// If several are equally near, the one that comes first after the start counts.
-fn nearest(x: f64, y: f64) -> (&'static Section, f64) {
-    let mut nearest = (&SECTIONS[0], f64::INFINITY);
+/// Distance from a position to the centerline. The simulation needs it at every step, and
+/// unlike [`locate`] it takes no trigonometry.
+pub fn offset(x: f64, y: f64) -> f64 {
+    let mut nearest = f64::INFINITY;
     for section in candidates(x, y) {
         let offset = section.offset(x, y);
-        if offset < nearest.1 {
-            nearest = (section, offset);
+        if offset < nearest {
+            nearest = offset;
         }
     }
     nearest
 }
 
-/// Finds the same section as [`nearest`] for a position beyond [`FAR`], where distances
-/// lose the digits in which the sections differ, or are too long for a number.
-fn nearest_from_afar(x: f64, y: f64) -> &'static Section {
-    let mut nearest = (&SECTIONS[0], (f64::NAN, f64::NAN));
-    for section in candidates(x, y) {
-        let point = section.projection(x, y);
-        let other = nearest.1;
-        // Of two points the one on the same side of the line halfway between them is
-        // nearer. The scale keeps the products finite.
-        let scale = 1.0 / 1024.0;
-        let ahead = scale * (x - f64::midpoint(point.0, other.0)) * (point.0 - other.0)
-            + scale * (y - f64::midpoint(point.1, other.1)) * (point.1 - other.1);
-        if other.0.is_nan() || ahead > 0.0 {
-            nearest = (section, point);
-        }
-    }
-    nearest.0
-}
-
-/// Distance from a position to the centerline. The simulation needs it at every step, and
-/// unlike [`locate`] it takes no trigonometry.
-pub fn offset(x: f64, y: f64) -> f64 {
-    nearest(x, y).1
-}
-
 /// Projects a position onto the nearest centerline point, or the one that comes first
 /// after the start if several are equally near.
 pub fn locate(x: f64, y: f64) -> RoadPosition {
-    let (section, offset) = if x.abs().max(y.abs()) > FAR {
-        let section = nearest_from_afar(x, y);
-        (section, section.offset(x, y))
-    } else {
-        nearest(x, y)
-    };
+    let offsets = candidates(x, y).map(|section| (section, section.offset(x, y)));
+    let nearest = offsets.reduce(|nearest, next| {
+        if is_nearer(next, nearest, x, y) {
+            next
+        } else {
+            nearest
+        }
+    });
+    let (section, offset) = nearest.unwrap_or((&SECTIONS[0], f64::INFINITY));
     RoadPosition {
         distance: section.distance(x, y),
         offset,
     }
+}
+
+/// Whether the first of two sections is strictly nearer to a position, given both with
+/// their rounded distances.
+///
+/// Where two sections are almost equally near, their points can be far apart, so the last
+/// digit of a distance must not choose between them.
+fn is_nearer(a: (&Section, f64), b: (&Section, f64), x: f64, y: f64) -> bool {
+    // Far above the rounding errors. It only decides which way to compare, and distances
+    // that are too long for a number are compared without rounding too.
+    let margin = 1e-12 * (1.0 + a.1 + b.1);
+    if (a.1 - b.1).abs() > margin {
+        return a.1 < b.1;
+    }
+    let position = Position::new(x, y);
+    position.is_less(a.0.exact_offset(position), b.0.exact_offset(position))
 }
 
 /// The three checkpoints in driving order and then the finish.
@@ -650,15 +633,15 @@ mod tests {
                     );
                     assert_near(found, radial, &case);
                 } else {
-                    // Outside of the arc its ends are what can be nearest. Both count if
-                    // their distances differ only by what rounding two of them can add.
-                    let apart = f64::from(toward[0] - toward[1]) / 5.0 * f64::EPSILON;
-                    let is_at = |index: usize| {
-                        let end = end(ends[index]);
-                        (found.0 - end.0).hypot(found.1 - end.1) < 1e-9
+                    // Outside of the arc its ends are what can be nearest. If they are
+                    // equally near in these units, the one where a straight begins or
+                    // ends is, because the road bends away at the other.
+                    let is_first = if turn == 1 {
+                        toward[0] >= toward[1]
+                    } else {
+                        toward[0] > toward[1]
                     };
-                    let is_nearest = (is_at(0) && apart > -1e-14) || (is_at(1) && apart < 1e-14);
-                    assert!(is_nearest, "{case}: {found:?}, {apart:e}");
+                    assert_near(found, end(ends[usize::from(!is_first)]), &case);
                 }
             }
         }
@@ -670,6 +653,78 @@ mod tests {
             let scale = 15.0 / dx.hypot(dy);
             let expected = (-12.0 + scale * dx, 18.0 + scale * dy);
             assert_near(Track::Chicane.target(x, y, 0.0), expected, "radial");
+        }
+    }
+
+    /// Where two sections are equally near, the first one counts, and one number above and
+    /// below the nearer one does, although the rounded distances often are the same.
+    ///
+    /// The positions that are as far from an arc as from a straight are on a parabola. The
+    /// ones here are exactly on it, without any rounding.
+    #[test]
+    fn ties_between_distant_parts_of_the_road_are_exact() {
+        let target = |x, y| Track::Chicane.target(x, y, 0.0);
+        let radial = |center: (f64, f64), radius, (x, y): (f64, f64)| {
+            let (dx, dy) = (x - center.0, y - center.1);
+            let scale = radius / dx.hypot(dy);
+            (center.0 + scale * dx, center.1 + scale * dy)
+        };
+        let left = |position| radial((-12.0, 18.0), 15.0, position);
+        let right = |position| radial((-30.0, 42.0), 15.0, position);
+        let assert_tie = |x: f64, y: f64, expected: [(f64, f64); 3]| {
+            for (y, expected) in [y.next_down(), y, y.next_up()].into_iter().zip(expected) {
+                assert_near(target(x, y), expected, &format!("({x:?}, {y:?})"));
+            }
+        };
+        for k in 1..=1400 {
+            // The right arc and the straights of the start, which only come first
+            // after the start line.
+            let s = 114.0 * f64::from(k) / 16384.0;
+            let (x, y) = (-30.0 + s, 13.5 + s * s / 114.0);
+            assert_eq!((y - 13.5) * 114.0, (x + 30.0) * (x + 30.0));
+            let (straight, arc) = ((x, 0.0), right((x, y)));
+            let first = if x < -25.0 { arc } else { straight };
+            assert_tie(x, y, [straight, first, arc]);
+        }
+        for k in 1..=1300 {
+            // The right arc and the straight before the chicane.
+            let s = 18.0 + 3.0 * f64::from(k) / 16384.0;
+            let (x, y) = (-30.0 + s, 45.0 - s * s / 12.0);
+            assert_eq!((45.0 - y) * 12.0, (x + 30.0) * (x + 30.0));
+            assert_tie(x, y, [right((x, y)), (x, 33.0), (x, 33.0)]);
+            // The left arc and the straight behind the chicane.
+            let s = 18.0 + 3.0 * f64::from(16 * k) / 16384.0;
+            let (x, y) = (-12.0 - s, 15.0 + s * s / 12.0);
+            assert_eq!((y - 15.0) * 12.0, (x + 12.0) * (x + 12.0));
+            assert_tie(x, y, [(x, 27.0), left((x, y)), left((x, y))]);
+        }
+
+        // The left arc and the last turn. The centers are exactly 349,894 m and
+        // 349,892.5 m away, and the radii are 15 m and 13.5 m.
+        let far = (-92_882.0, 337_362.0);
+        let last = radial((-34.0, 13.5), 13.5, far);
+        assert_tie(far.0, far.1, [last, left(far), left(far)]);
+
+        // Written out, among them one next to a center, where the ends of its arc tie.
+        for (x, y, expected) in [
+            (
+                -25.92303889989853,
+                13.64580361238369,
+                (-27.86515269988499, 27.152696305214484),
+            ),
+            (
+                -11.901283979415894,
+                17.703039867187684,
+                (-11.901283979415894, 33.0),
+            ),
+            (
+                -30.053282976150513,
+                42.16008551808049,
+                (-20.978729336822266, 30.015923580652768),
+            ),
+            (-12.0, 17.999999999999993, (-21.0, 30.0)),
+        ] {
+            assert_near(target(x, y), expected, &format!("({x:?}, {y:?})"));
         }
     }
 
