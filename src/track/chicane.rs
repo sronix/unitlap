@@ -16,6 +16,10 @@ const BEND: f64 = 0.643_501_108_793_284_4;
 /// Length of a lap.
 pub const LAP: f64 = 27.0 + 30.0 * PI + 30.0 * BEND;
 
+/// Coordinate in metres beyond which distances to the road are too long to compare them
+/// precisely. The road itself is within half of that.
+const FAR: f64 = 100.0;
+
 /// A piece of the centerline and the part of the plane beside it.
 struct Section {
     /// Distance from the start of the drive at which the section begins.
@@ -25,11 +29,15 @@ struct Section {
     shape: Shape,
 }
 
-/// A point where two sections meet, or the start line.
-struct Join {
-    at: (f64, f64),
-    /// The driving direction there, of any length.
-    forward: (f64, f64),
+/// The line across the road where two sections meet, or the start line. The centers of
+/// the arcs that end there are on it.
+enum Join {
+    /// At this x, driven towards +x with 1 and towards -x with -1.
+    X(f64, f64),
+    /// The same at this y.
+    Y(f64, f64),
+    /// Between the arcs of the chicane, at `(-21, 30)`.
+    Oblique,
 }
 
 enum Shape {
@@ -58,10 +66,7 @@ enum Shape {
 static SECTIONS: [Section; 9] = [
     Section {
         begin: 0.0,
-        end: Join {
-            at: (-15.0, 0.0),
-            forward: (1.0, 0.0),
-        },
+        end: Join::X(-15.0, 1.0),
         shape: Shape::Straight {
             point: (START.x, START.y),
             at: 0.0,
@@ -71,10 +76,7 @@ static SECTIONS: [Section; 9] = [
     // The hairpin, which tightens halfway.
     Section {
         begin: 10.0,
-        end: Join {
-            at: (5.0, 20.0),
-            forward: (0.0, 1.0),
-        },
+        end: Join::Y(20.0, 1.0),
         shape: Shape::Arc {
             center: (-15.0, 20.0),
             radius: 20.0,
@@ -85,10 +87,7 @@ static SECTIONS: [Section; 9] = [
     },
     Section {
         begin: 10.0 + 10.0 * PI,
-        end: Join {
-            at: (-8.0, 33.0),
-            forward: (-1.0, 0.0),
-        },
+        end: Join::X(-8.0, -1.0),
         shape: Shape::Arc {
             center: (-8.0, 20.0),
             radius: 13.0,
@@ -99,10 +98,7 @@ static SECTIONS: [Section; 9] = [
     },
     Section {
         begin: 10.0 + 16.5 * PI,
-        end: Join {
-            at: (-12.0, 33.0),
-            forward: (-1.0, 0.0),
-        },
+        end: Join::X(-12.0, -1.0),
         shape: Shape::Straight {
             point: (-8.0, 33.0),
             at: 10.0 + 16.5 * PI,
@@ -112,10 +108,7 @@ static SECTIONS: [Section; 9] = [
     // The chicane, first left and then right.
     Section {
         begin: 14.0 + 16.5 * PI,
-        end: Join {
-            at: (-21.0, 30.0),
-            forward: (-4.0, -3.0),
-        },
+        end: Join::Oblique,
         shape: Shape::Arc {
             center: (-12.0, 18.0),
             radius: 15.0,
@@ -126,10 +119,7 @@ static SECTIONS: [Section; 9] = [
     },
     Section {
         begin: 14.0 + 16.5 * PI + 15.0 * BEND,
-        end: Join {
-            at: (-30.0, 27.0),
-            forward: (-1.0, 0.0),
-        },
+        end: Join::X(-30.0, -1.0),
         shape: Shape::Arc {
             center: (-30.0, 42.0),
             radius: 15.0,
@@ -140,10 +130,7 @@ static SECTIONS: [Section; 9] = [
     },
     Section {
         begin: 14.0 + 16.5 * PI + 30.0 * BEND,
-        end: Join {
-            at: (-34.0, 27.0),
-            forward: (-1.0, 0.0),
-        },
+        end: Join::X(-34.0, -1.0),
         shape: Shape::Straight {
             point: (-30.0, 27.0),
             at: 14.0 + 16.5 * PI + 30.0 * BEND,
@@ -152,10 +139,7 @@ static SECTIONS: [Section; 9] = [
     },
     Section {
         begin: 18.0 + 16.5 * PI + 30.0 * BEND,
-        end: Join {
-            at: (-34.0, 0.0),
-            forward: (1.0, 0.0),
-        },
+        end: Join::X(-34.0, 1.0),
         shape: Shape::Arc {
             center: (-34.0, 13.5),
             radius: 13.5,
@@ -166,10 +150,7 @@ static SECTIONS: [Section; 9] = [
     },
     Section {
         begin: 18.0 + 30.0 * PI + 30.0 * BEND,
-        end: Join {
-            at: (START.x, START.y),
-            forward: (1.0, 0.0),
-        },
+        end: Join::X(START.x, 1.0),
         // Measured from its end, so that a whole lap leads exactly to the start.
         shape: Shape::Straight {
             point: (START.x, START.y),
@@ -181,9 +162,23 @@ static SECTIONS: [Section; 9] = [
 
 impl Join {
     /// Positive for a position past the line across the road here and negative before
-    /// it. Not in metres, because `forward` can have any length.
+    /// it. Not in metres.
     fn past(&self, x: f64, y: f64) -> f64 {
-        (x - self.at.0) * self.forward.0 + (y - self.at.1) * self.forward.1
+        match *self {
+            Self::X(at, forward) => forward * (x - at),
+            Self::Y(at, forward) => forward * (y - at),
+            Self::Oblique => {
+                // From the center on the same side. Close to it these differences are
+                // exact, so the smallest step away from the line keeps its sign.
+                let (dx, dy) = if y > 30.0 {
+                    (x + 30.0, y - 42.0)
+                } else {
+                    (x + 12.0, y - 18.0)
+                };
+                // Along (-4, -3), short enough that the sum is always finite.
+                -0.5 * dx - 0.375 * dy
+            }
+        }
     }
 }
 
@@ -220,6 +215,22 @@ impl Section {
         }
     }
 
+    /// The nearest point of the section to such a position far away from the road.
+    fn projection(&self, x: f64, y: f64) -> (f64, f64) {
+        match self.shape {
+            Shape::Straight { point, .. } => (x, point.1),
+            Shape::Arc { center, radius, .. } => {
+                // Half of each part, because the whole length can be too long for a number.
+                let (dx, dy) = (0.5 * (x - center.0), 0.5 * (y - center.1));
+                let length = dx.hypot(dy);
+                (
+                    center.0 + radius * (dx / length),
+                    center.1 + radius * (dy / length),
+                )
+            }
+        }
+    }
+
     fn point(&self, distance: f64) -> (f64, f64) {
         match self.shape {
             Shape::Straight { point, at, forward } => {
@@ -251,28 +262,53 @@ pub fn centerline(distance: f64) -> (f64, f64) {
     section.unwrap_or(&SECTIONS[0]).point(distance)
 }
 
-/// The section with the centerline point nearest to a position, and the distance to it.
-/// If several are equally near, the one that comes first after the start counts.
+/// The sections that can have the centerline point nearest to a position.
 ///
 /// The centerline has no corners, so the line from the nearest point to the position is
 /// at a right angle to it. Only sections with the position between the lines across
 /// their ends can have such a point. Neighbors test the line where they meet with the
 /// same number, so no position falls between them. The ends themselves are not compared:
 /// near a join they are as far away as the nearest point to the last digit.
+fn candidates(x: f64, y: f64) -> impl Iterator<Item = &'static Section> {
+    let mut past_begin = SECTIONS[SECTIONS.len() - 1].end.past(x, y);
+    SECTIONS.iter().filter(move |section| {
+        let past_end = section.end.past(x, y);
+        let is_between = past_begin >= 0.0 && past_end <= 0.0;
+        past_begin = past_end;
+        is_between
+    })
+}
+
+/// The section with the centerline point nearest to a position, and the distance to it.
+/// If several are equally near, the one that comes first after the start counts.
 fn nearest(x: f64, y: f64) -> (&'static Section, f64) {
     let mut nearest = (&SECTIONS[0], f64::INFINITY);
-    let mut past_begin = SECTIONS[SECTIONS.len() - 1].end.past(x, y);
-    for section in &SECTIONS {
-        let past_end = section.end.past(x, y);
-        if past_begin >= 0.0 && past_end <= 0.0 {
-            let offset = section.offset(x, y);
-            if offset < nearest.1 {
-                nearest = (section, offset);
-            }
+    for section in candidates(x, y) {
+        let offset = section.offset(x, y);
+        if offset < nearest.1 {
+            nearest = (section, offset);
         }
-        past_begin = past_end;
     }
     nearest
+}
+
+/// Finds the same section as [`nearest`] for a position beyond [`FAR`], where distances
+/// lose the digits in which the sections differ, or are too long for a number.
+fn nearest_from_afar(x: f64, y: f64) -> &'static Section {
+    let mut nearest = (&SECTIONS[0], (f64::NAN, f64::NAN));
+    for section in candidates(x, y) {
+        let point = section.projection(x, y);
+        let other = nearest.1;
+        // Of two points the one on the same side of the line halfway between them is
+        // nearer. The scale keeps the products finite.
+        let scale = 1.0 / 1024.0;
+        let ahead = scale * (x - f64::midpoint(point.0, other.0)) * (point.0 - other.0)
+            + scale * (y - f64::midpoint(point.1, other.1)) * (point.1 - other.1);
+        if other.0.is_nan() || ahead > 0.0 {
+            nearest = (section, point);
+        }
+    }
+    nearest.0
 }
 
 /// Distance from a position to the centerline. The simulation needs it at every step, and
@@ -284,7 +320,12 @@ pub fn offset(x: f64, y: f64) -> f64 {
 /// Projects a position onto the nearest centerline point, or the one that comes first
 /// after the start if several are equally near.
 pub fn locate(x: f64, y: f64) -> RoadPosition {
-    let (section, offset) = nearest(x, y);
+    let (section, offset) = if x.abs().max(y.abs()) > FAR {
+        let section = nearest_from_afar(x, y);
+        (section, section.offset(x, y))
+    } else {
+        nearest(x, y)
+    };
     RoadPosition {
         distance: section.distance(x, y),
         offset,
@@ -571,6 +612,120 @@ mod tests {
                     // The coordinates are rounded, which matters at the smallest scale.
                     let case = format!("{center:?} + {scale} * ({dx}, {dy}): {distance}");
                     assert!((distance - expected).abs() < 0.05, "{case}");
+                }
+            }
+        }
+    }
+
+    /// The two arcs of the chicane meet on the line through both of their centers. A few
+    /// roundings away from a center that line still decides which arc is nearest.
+    #[test]
+    fn the_arcs_of_the_chicane_are_told_apart_at_their_centers() {
+        // The steps between neighboring numbers at the center, and five times the
+        // directions from there to both ends of the arc.
+        for (center, turn, steps, ends) in [
+            ((-12.0, 18.0), 1, (8, 16), [(0, 5), (-3, 4)]),
+            ((-30.0, 42.0), -1, (16, 32), [(3, -4), (0, -5)]),
+        ] {
+            let end =
+                |(a, b): (i32, i32)| (center.0 + 3.0 * f64::from(a), center.1 + 3.0 * f64::from(b));
+            for (i, j) in (-40..=40).flat_map(|i| (-40..=40).map(move |j| (i, j))) {
+                // Whole numbers of this unit, so that the expectation has no rounding.
+                let (dx, dy) = (i * steps.0, j * steps.1);
+                let x = center.0 + f64::from(dx) * f64::EPSILON;
+                let y = center.1 + f64::from(dy) * f64::EPSILON;
+                let case = format!("{center:?}, {i}, {j}: ({x}, {y})");
+                let found = Track::Chicane.target(x, y, 0.0);
+
+                let past = ends.map(|(a, b)| turn * (a * dy - b * dx));
+                let toward = ends.map(|(a, b)| a * dx + b * dy);
+                if (dx, dy) == (0, 0) {
+                    assert_near(found, end(ends[0]), &case);
+                } else if past[0] >= 0 && past[1] <= 0 && toward.iter().any(|&t| t > 0) {
+                    let scale = 15.0 / f64::from(dx).hypot(f64::from(dy));
+                    let radial = (
+                        center.0 + scale * f64::from(dx),
+                        center.1 + scale * f64::from(dy),
+                    );
+                    assert_near(found, radial, &case);
+                } else {
+                    // Outside of the arc its ends are what can be nearest. Both count if
+                    // their distances differ only by what rounding two of them can add.
+                    let apart = f64::from(toward[0] - toward[1]) / 5.0 * f64::EPSILON;
+                    let is_at = |index: usize| {
+                        let end = end(ends[index]);
+                        (found.0 - end.0).hypot(found.1 - end.1) < 1e-9
+                    };
+                    let is_nearest = (is_at(0) && apart > -1e-14) || (is_at(1) && apart < 1e-14);
+                    assert!(is_nearest, "{case}: {found:?}, {apart:e}");
+                }
+            }
+        }
+        for (x, y) in [
+            (-12.000000000000018, 18.000000000000025),
+            (-12.000000000000103, 18.00000000000014),
+        ] {
+            let (dx, dy): (f64, f64) = (x + 12.0, y - 18.0);
+            let scale = 15.0 / dx.hypot(dy);
+            let expected = (-12.0 + scale * dx, 18.0 + scale * dy);
+            assert_near(Track::Chicane.target(x, y, 0.0), expected, "radial");
+        }
+    }
+
+    /// From far away the distances to all parts of the road are the same number, or not
+    /// even finite, and one point is still the nearest.
+    #[test]
+    fn the_nearest_point_is_found_from_any_distance() {
+        let (short, long) = (0.2_f64.sqrt(), 0.8_f64.sqrt());
+        let half = 0.5_f64.sqrt();
+        for (direction, expected) in [
+            // Outside of the last turn, and outside of the tight half of the hairpin.
+            ((-0.5, 1.0), (-34.0 - 13.5 * short, 13.5 + 13.5 * long)),
+            ((-1.0, 1.0), (-34.0 - 13.5 * half, 13.5 + 13.5 * half)),
+            ((1.0, 1.0), (-8.0 + 13.0 * half, 20.0 + 13.0 * half)),
+            // Outside of its wide half.
+            ((1.0, -1.0), (-15.0 + 20.0 * half, 20.0 - 20.0 * half)),
+            ((-1.0, -1.0), (-34.0 - 13.5 * half, 13.5 - 13.5 * half)),
+            ((-1.0, 0.0), (-47.5, 13.5)),
+            ((1.0, 0.0), (5.0, 20.0)),
+        ] {
+            for scale in [1e17, 1e20, 1e153, 1e200, 1e300, 1.5e308, f64::MAX] {
+                let (x, y) = (direction.0 * scale, direction.1 * scale);
+                let found = Track::Chicane.target(x, y, 0.0);
+                assert_near(found, expected, &format!("({x:e}, {y:e})"));
+            }
+        }
+        for far in [1e4, 1e9, 1e16, 1e20, 1e300, f64::MAX] {
+            // Below the straight before the last turn, and above it and the hairpin.
+            assert_near(
+                Track::Chicane.target(-32.0, -far, 0.0),
+                (-32.0, 0.0),
+                "below",
+            );
+            assert_near(
+                Track::Chicane.target(-10.0, far, 0.0),
+                (-10.0, 33.0),
+                "above",
+            );
+            // The lap begins and ends here.
+            assert_eq!(locate(-25.0, -far).distance, 0.0);
+        }
+
+        // In every direction, with nothing but the points of the walk to compare with.
+        let points: Vec<_> = distances().into_iter().map(walk).collect();
+        for angle in (0..720).map(|i| (f64::from(i) / 2.0).to_radians()) {
+            let (sin, cos) = angle.sin_cos();
+            for far in [99.0, 101.0, 1e3, 1e5, 1e8, 1e12, 1e16, 1e100, 1.7e308] {
+                let (x, y) = (far * cos, far * sin);
+                let found = Track::Chicane.target(x, y, 0.0);
+                for point in &points {
+                    // Positive if the point is nearer: how far the position is past the
+                    // middle between the two, as a part of its distance.
+                    let (dx, dy) = (point.x - found.0, point.y - found.1);
+                    let ahead = (x - f64::midpoint(point.x, found.0)) / far * dx
+                        + (y - f64::midpoint(point.y, found.1)) / far * dy;
+                    let case = format!("{far:e} m at {angle}: {found:?} and {point:?}");
+                    assert!(ahead < 1e-9, "{case}: {ahead}");
                 }
             }
         }
