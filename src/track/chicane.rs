@@ -342,7 +342,8 @@ pub static GATES: [Gate; 4] = [
     // Between the two arcs of the chicane.
     Gate {
         center: (-21.0, 30.0),
-        forward: (-0.8, -0.6),
+        // Whole numbers, so that a position exactly on the line is not rounded off it.
+        forward: (-4.0, -3.0),
     },
     // Halfway around the last turn.
     Gate {
@@ -807,7 +808,41 @@ mod tests {
                 assert_eq!(found, counts.then_some(gives), "{case}");
             }
         }
-        // On the line itself, where these numbers are exact.
+    }
+
+    /// A step that ends on the line passes the gate, and one that begins there does not,
+    /// anywhere between the edges. Even the next number beside the line is not on it.
+    #[test]
+    fn every_place_on_the_line_of_the_oblique_gate_is_on_it() {
+        let passes = |from, to: (f64, f64)| Lap::resumed(&GATES, from, 1).advance(to.0, to.1);
+        for step in -27..=27 {
+            // The line is where 4x + 3y is 6, and all of these numbers are exact.
+            let along = f64::from(step) / 64.0;
+            let on = (-21.0 + 3.0 * along, 30.0 - 4.0 * along);
+            assert_eq!(4.0 * on.0 + 3.0 * on.1, 6.0);
+            let before = (on.0 + 0.008, on.1 + 0.006);
+            let after = (on.0 - 0.008, on.1 - 0.006);
+            let on_road = (5.0 * along).abs() <= 2.0;
+            let counts = on_road.then_some(Checkpoint);
+            let mut lap = Lap::resumed(&GATES, before, 1);
+            assert_eq!(lap.advance(on.0, on.1), counts, "arrival at {on:?}");
+            assert_eq!(lap.advance(after.0, after.1), None, "departure from {on:?}");
+            assert_eq!(passes(on, after), None, "{on:?}");
+
+            for short in [(on.0.next_up(), on.1), (on.0, on.1.next_up())] {
+                assert_eq!(passes(before, short), None, "{short:?}");
+                assert_eq!(passes(short, on), counts, "{short:?}");
+            }
+            for past in [(on.0.next_down(), on.1), (on.0, on.1.next_down())] {
+                assert_eq!(passes(before, past), counts, "{past:?}");
+                assert_eq!(passes(past, after), None, "{past:?}");
+            }
+        }
+        // As a drive might pass it, 0.625 m to the side of the center.
+        let mut lap = Lap::resumed(&GATES, (-20.617, 29.506), 1);
+        assert_eq!(lap.advance(-20.625, 29.5), Some(Checkpoint));
+        assert_eq!(lap.advance(-20.633, 29.494), None);
+        // At the center.
         let found = Lap::resumed(&GATES, SECOND[0], 1).advance(-21.0, 30.0);
         assert_eq!(found, Some(Checkpoint));
         let found = Lap::resumed(&GATES, (-21.0, 30.0), 1).advance(SECOND[1].0, SECOND[1].1);

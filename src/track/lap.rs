@@ -20,7 +20,7 @@ pub fn without_whole_laps(distance: f64, lap: f64) -> f64 {
 /// A line across the road, from edge to edge, that counts in one direction.
 pub struct Gate {
     pub center: (f64, f64),
-    /// Unit vector along the driving direction.
+    /// The driving direction, of any length.
     pub forward: (f64, f64),
 }
 
@@ -28,7 +28,8 @@ impl Gate {
     /// Whether a straight step begins before the gate and ends on it or past it,
     /// and passes between the road edges.
     fn is_crossed(&self, from: (f64, f64), to: (f64, f64)) -> bool {
-        // How far a position is past the gate and to the left of its center.
+        // How far a position is past the gate and to the left of its center, in metres
+        // times the length of `forward`.
         let relative = |(x, y): (f64, f64)| {
             let (dx, dy) = (x - self.center.0, y - self.center.1);
             let (forward_x, forward_y) = self.forward;
@@ -43,7 +44,7 @@ impl Gate {
             return false;
         }
         let side = from_side + (to_side - from_side) * before / (before - after);
-        side.abs() <= ROAD_HALF_WIDTH
+        side.abs() <= ROAD_HALF_WIDTH * self.forward.0.hypot(self.forward.1)
     }
 }
 
