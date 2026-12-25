@@ -10,6 +10,10 @@ html:has(#overview:not([hidden])) { scroll-padding: calc(var(--cue) + var(--head
 #overview { display: flex; flex-direction: column; gap: 14px; max-width: 1560px; margin: auto; padding: 18px var(--margin) }
 #overview h1 span { font-weight: 400 }
 #overview .name { font-weight: 700 }
+/* Five tracks beside each other need the room on the smallest phones. */
+@media (max-width: 359px) {
+  #overview { --margin: 8px }
+}
 /* One driver below the other on a phone, with their roles in line. */
 .change { display: grid; grid-template-columns: auto auto; justify-content: start; align-items: baseline; gap: 2px 8px }
 .driver { display: contents }
@@ -33,7 +37,7 @@ html:has(#overview:not([hidden])) { scroll-padding: calc(var(--cue) + var(--head
 /* What the numbers are stays beside them, also while the line below has a single case. */
 #action { margin-bottom: 6px; color: var(--minor) }
 #cue { position: sticky; top: 0; z-index: 3; background: var(--paper); font-weight: 700; line-height: var(--cue) }
-#matrix { display: grid; grid-auto-flow: column; grid-template: var(--head) repeat(var(--delays), 30px) / 44px repeat(var(--tracks), minmax(0, 1fr)); border-bottom: 1.5px solid var(--ink) }
+#matrix { display: grid; grid-auto-flow: column; grid-template: var(--head) repeat(var(--delays), 30px) / 32px repeat(var(--tracks), minmax(0, 1fr)); border-bottom: 1.5px solid var(--ink) }
 #matrix [role=row] { display: contents }
 #matrix [role=columnheader] { align-self: center; font-size: 12px; line-height: 14px; color: var(--minor) }
 #matrix :is(.corner, [role=rowheader]) { position: sticky; top: calc(var(--cue) - 1px); z-index: 2; display: flex; flex-direction: column; align-self: stretch; justify-content: flex-end; border-bottom: 1px solid var(--ink); background: var(--paper) }
@@ -109,7 +113,8 @@ html:has(#overview:not([hidden])) { scroll-padding: calc(var(--cue) + var(--head
   #map { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 4px 16px }
   #action { grid-area: 1 / 2; margin: 0 }
   #cue { position: static; grid-area: 1 / 1; line-height: inherit }
-  #matrix { grid-area: 2 / 1 / 3 / 3; grid-auto-flow: row; grid-template: 24px repeat(var(--tracks), clamp(64px, 12vh, 104px)) / 104px repeat(var(--delays), minmax(0, 1fr)) }
+  /* All rows together take about half of the window, however many tracks there are. */
+  #matrix { --row: clamp(60px, 48vh / var(--tracks), 104px); grid-area: 2 / 1 / 3 / 3; grid-auto-flow: row; grid-template: 24px repeat(var(--tracks), var(--row)) / 104px repeat(var(--delays), minmax(0, 1fr)) }
   #matrix [role=columnheader] { text-align: center }
   #matrix :is(.corner, [role=rowheader]) { position: static; display: block; border: 0 }
   #matrix .corner { align-self: center; padding: 0; text-align: left }

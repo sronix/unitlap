@@ -159,12 +159,17 @@ test("the shortest bar is as long as the legend and the README say, with room in
 });
 
 test("the arrow keys follow the layout and stop at its edges", () => {
-  const after = (place, key, isUpright = false) => report.placeAfter(place, key, [4, 21], isUpright);
+  const after = (place, key, isUpright = false) => report.placeAfter(place, key, [5, 21], isUpright);
   assert.deepEqual(after([1, 5], "ArrowRight"), [1, 6]);
   assert.deepEqual(after([1, 5], "ArrowUp"), [0, 5]);
   assert.deepEqual(after([1, 5], "ArrowRight", true), [2, 5]);
   assert.deepEqual(after([1, 5], "ArrowUp", true), [1, 4]);
-  assert.deepEqual([after([0, 0], "ArrowLeft"), after([3, 20], "ArrowDown")], [[0, 0], [3, 20]]);
+  assert.deepEqual([after([0, 0], "ArrowLeft"), after([4, 20], "ArrowDown")], [[0, 0], [4, 20]]);
+  // From the fourth track to the fifth and back, in both layouts.
+  for (const [isUpright, on, back] of [[false, "ArrowDown", "ArrowUp"], [true, "ArrowRight", "ArrowLeft"]]) {
+    assert.deepEqual([after([3, 5], on, isUpright), after([4, 5], back, isUpright)], [[4, 5], [3, 5]]);
+    assert.deepEqual(after([4, 5], on, isUpright), [4, 5]);
+  }
   assert.deepEqual([after([2, 5], "Home"), after([2, 5], "End")], [[2, 0], [2, 20]]);
   for (const key of ["Enter", " ", "Tab", "a"]) assert.equal(after([1, 5], key), null);
 });
@@ -189,22 +194,67 @@ test("long numbers have room in the narrowest window of each layout", () => {
   // Columns of delays, beside the names of the tracks and inside margins of 16 px, with a
   // scrollbar and one line between two columns.
   const columnsOf = (template) => Number.parseFloat(template.split("/")[1]);
+  const pixels = (text) => Number(text.match(/(\d+)px/)[1]);
   const layouts = queries.filter(({ rules }) => declared(rules, "#matrix", "grid-template"));
   assert.equal(layouts.length, 1);
-  const wide = Number(layouts[0].condition.match(/min-width\s*:\s*(\d+)px/)[1]);
+  const wide = pixels(layouts[0].condition);
   const names = columnsOf(declared(layouts[0].rules, "#matrix", "grid-template"));
   const column = (wide - 15 - 2 * 16 - names) / 21 - 1;
   for (const text of numbers) assert.ok(column - width(text) >= 4, `${text}: ${column}`);
 
-  // Four columns of tracks on a screen of 320 px. The bars get what the numbers leave.
+  // Five columns of tracks on a screen of 320 px and on the narrowest one with the usual
+  // margins. The bars get what the numbers leave.
   const delays = columnsOf(declared(base, "#matrix", "grid-template"));
   const gap = Number(declared(base, ".case", "--room").match(/1ch\s*\+\s*(\d+)px/)[1]);
   assert.deepEqual([wide, names, delays, gap].map(Number.isFinite), Array(4).fill(true));
-  const cell = (320 - 2 * 16 - delays) / 4 - 1;
-  for (const text of numbers.slice(0, 4)) {
-    const room = text.length * 6.67 + gap;
-    assert.ok(room - 3 >= width(text), text);
-    assert.ok(cell - room >= 15, text);
+  const [narrow] = queries.filter(({ rules }) => declared(rules, "#overview", "--margin"));
+  const margin = pixels(declared(narrow.rules, "#overview", "--margin"));
+  for (const [screen, side] of [[320, margin], [pixels(narrow.condition) + 1, 16]]) {
+    const cell = (screen - 2 * side - delays) / 5 - 1;
+    for (const text of numbers.slice(0, 4)) {
+      const room = text.length * 6.67 + gap;
+      assert.ok(room - 3 >= width(text), text);
+      assert.ok(cell - room >= 15, `${text} on ${screen} px: ${cell - room}`);
+    }
+    assert.ok(cell - width("15.000") >= 4);
   }
-  assert.ok(cell - width("15.000") >= 4);
+});
+
+test("the names of five tracks and their counts fit their headings on a phone", () => {
+  // Widths in Helvetica and Arial at 12 px.
+  const narrow = { f: 3.3, i: 2.7, j: 2.7, l: 2.7, r: 4, t: 3.3, c: 6, s: 6, k: 6, v: 6, w: 8.7, m: 10, " ": 3.3, "-": 4, O: 9.3 };
+  const width = (text) => [...text].reduce((sum, letter) => sum + (narrow[letter] ?? (/[A-Z]/.test(letter) ? 8.7 : 6.7)), 0);
+  const [phone] = queries.filter(({ rules }) => declared(rules, "#overview", "--margin"));
+  const margin = Number.parseFloat(declared(phone.rules, "#overview", "--margin"));
+  const delays = Number.parseFloat(declared(base, "#matrix", "grid-template").split("/")[1]);
+  const inside = (320 - 2 * margin - delays) / 5 - 2 * 2;
+  assert.ok(width("Delay") < delays);
+  const linesOf = (text) => text.split(" ").reduce((lines, word) => {
+    assert.ok(width(word) <= inside, word);
+    const longer = lines.length ? `${lines.at(-1)} ${word}` : word;
+    return width(longer) <= inside ? [...lines.slice(0, -1), longer] : [...lines, word];
+  }, []).length;
+  const height = Number(base.match(/--head:\s*(\d+)px/)[1]);
+  const names = ["Left corner", "Right corner", "S-bend", "Oval", "Chicane"];
+  const kinds = ["lost", "slower", "reduced", "with a finding"];
+  for (const name of names) for (const kind of kinds) {
+    // Below the lines are 5 px and a border.
+    const needed = (linesOf(name) + linesOf(`21 ${kind}`)) * 12 * 1.2 + 6;
+    assert.ok(needed <= height, `${name}, ${kind}: ${needed}`);
+  }
+});
+
+test("the rows of five tracks take no more height than they need", () => {
+  const { rules } = queries.find(({ rules }) => declared(rules, "#matrix", "--row"));
+  const row = declared(rules, "#matrix", "--row");
+  const [, least, share, most] = row.match(/^clamp\((\d+)px, (\d+)vh \/ var\(--tracks\), (\d+)px\)$/).map(Number);
+  const height = (screen, tracks) => Math.min(Math.max((share / 100) * screen / tracks, least), most);
+  for (const screen of [640, 768, 800]) {
+    const each = height(screen, 5);
+    assert.ok(5 * each <= screen / 2, `${screen} px: ${each}`);
+    // A number of 14 px below the middle, 4 px away from it, or the mark of one run.
+    assert.ok(each / 2 >= 4 + 14 + 4, `${screen} px: ${each}`);
+    // The longest bar is clearly longer than the shortest, which is 6 px.
+    assert.ok(0.46 * each >= 4 * 6, `${screen} px: ${each}`);
+  }
 });
