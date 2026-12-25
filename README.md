@@ -724,8 +724,9 @@ A `DriveRecording` has the same `track()`, `run()`, `samples()`, `controls()` an
 
 The log has format version 5 for every track and names the track in its header, by the
 numbers 1 to 5 in the order of [the table](#drive-on-other-tracks). It holds the delay and
-both parts of every request without rounding, in at most 24,016 bytes, and no results. `replay_drive` makes the same checks as `replay` and has the same limits on
-exactness. It reads only version 5, and `replay` reads only 1 to 4 and 6.
+both parts of every request without rounding, in at most 24,016 bytes, and no results.
+`replay_drive` makes the same checks as `replay` and has the same limits on exactness. It
+reads only version 5, and `replay` reads only 1 to 4 and 6.
 
 ## Compare two drives in a browser
 

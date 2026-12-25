@@ -137,10 +137,10 @@ impl PurePursuit {
     /// vehicle, no arc leads there and the curvature is not a number. That ends the run
     /// with [`RunError::InvalidCommand`](crate::RunError::InvalidCommand), or with
     /// [`DriveError::InvalidCurvature`](crate::DriveError::InvalidCurvature) if it is
-    /// passed on in [`Track::drive`]. A lookahead of one lap, on [`Track::Oval`]
-    /// `40.0 + 30.0 * PI`, does that at the start. A multiple of it can be rounded, so that the target is a tiny
-    /// distance away instead. The controller then steers by the direction of that
-    /// rounding error, and the run can have any outcome.
+    /// passed on in [`Track::drive`]. A lookahead of one lap, `40.0 + 30.0 * PI` on
+    /// [`Track::Oval`], does that at the start. A multiple of it can be rounded, so that
+    /// the target is a tiny distance away instead. The controller then steers by the
+    /// direction of that rounding error, and the run can have any outcome.
     ///
     /// ```
     /// use unitlap::PurePursuit;
