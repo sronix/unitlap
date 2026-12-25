@@ -1,13 +1,13 @@
-//! Geometry of the closed circuit and the gates that make a lap count.
+//! Geometry of the oval and the places of its gates.
 //!
 //! The course is a stadium, driven counterclockwise: two horizontal straights that
 //! are joined by two half circles. Unlike on the open tracks, distances count from
 //! the start of the drive, halfway along the lower straight, and wrap after a lap.
 
 use std::f64::consts::PI;
-use std::mem;
 
-use super::{Passed, ROAD_HALF_WIDTH, RoadPosition, START, locate_on_circle, turn_centerline};
+use super::lap::Gate;
+use super::{RoadPosition, START, locate_on_circle, turn_centerline};
 
 /// Radius of both turns, and the height of their centers above the lower straight.
 const RADIUS: f64 = 15.0;
@@ -23,19 +23,8 @@ const RIGHT_TURN: f64 = RIGHT - START.x;
 const UPPER_STRAIGHT: f64 = RIGHT_TURN + PI * RADIUS;
 const LEFT_TURN: f64 = UPPER_STRAIGHT + RIGHT - LEFT;
 const HOME_STRAIGHT: f64 = LEFT_TURN + PI * RADIUS;
-const LAP: f64 = HOME_STRAIGHT + START.x - LEFT;
-
-/// The part of a signed distance that is left after all whole laps.
-///
-/// Adding a position to a very long distance would round the position away, so the
-/// laps have to go first.
-pub fn without_whole_laps(distance: f64) -> f64 {
-    if distance.abs() < LAP {
-        distance
-    } else {
-        distance % LAP
-    }
-}
+/// Length of a lap.
+pub const LAP: f64 = HOME_STRAIGHT + START.x - LEFT;
 
 /// A point of the centerline, any number of laps ahead of the start or behind it.
 pub fn centerline(distance: f64) -> (f64, f64) {
@@ -92,15 +81,8 @@ pub fn locate(x: f64, y: f64) -> RoadPosition {
     }
 }
 
-/// A line across the road, from edge to edge, that counts in one direction.
-struct Gate {
-    center: (f64, f64),
-    /// Unit vector along the driving direction.
-    forward: (f64, f64),
-}
-
 /// The three checkpoints in driving order and then the finish.
-const GATES: [Gate; 4] = [
+pub static GATES: [Gate; 4] = [
     Gate {
         center: (RIGHT + RADIUS, RADIUS),
         forward: (0.0, 1.0),
@@ -119,65 +101,11 @@ const GATES: [Gate; 4] = [
     },
 ];
 
-impl Gate {
-    /// Whether a straight step begins before the gate and ends on it or past it,
-    /// and passes between the road edges.
-    fn is_crossed(&self, from: (f64, f64), to: (f64, f64)) -> bool {
-        // How far a position is past the gate and to the left of its center.
-        let relative = |(x, y): (f64, f64)| {
-            let (dx, dy) = (x - self.center.0, y - self.center.1);
-            let (forward_x, forward_y) = self.forward;
-            (
-                dx * forward_x + dy * forward_y,
-                dy * forward_x - dx * forward_y,
-            )
-        };
-        let (before, from_side) = relative(from);
-        let (after, to_side) = relative(to);
-        if before >= 0.0 || after < 0.0 {
-            return false;
-        }
-        let side = from_side + (to_side - from_side) * before / (before - after);
-        side.abs() <= ROAD_HALF_WIDTH
-    }
-}
-
-/// How much of the lap one drive has completed.
-pub struct Lap {
-    position: (f64, f64),
-    /// How many of the gates have been passed. Only the next one can count.
-    passed: usize,
-}
-
-impl Lap {
-    /// A lap that begins at the start, which is on the finish line and not before it.
-    pub fn new() -> Self {
-        Self {
-            position: (START.x, START.y),
-            passed: 0,
-        }
-    }
-
-    /// Moves to the next position and tells whether that passed the next gate.
-    pub fn advance(&mut self, x: f64, y: f64) -> Option<Passed> {
-        let from = mem::replace(&mut self.position, (x, y));
-        let next = GATES.get(self.passed)?;
-        if !next.is_crossed(from, (x, y)) {
-            return None;
-        }
-        self.passed += 1;
-        Some(if self.passed == GATES.len() {
-            Passed::Finish
-        } else {
-            Passed::Checkpoint
-        })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::track::{Pose, Track};
+    use crate::track::lap::Lap;
+    use crate::track::{Passed, Pose, Track};
     use Passed::{Checkpoint, Finish};
     use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 
@@ -350,7 +278,7 @@ mod tests {
 
     /// Drives a new lap through positions joined by straight steps.
     fn lap(positions: &[(f64, f64)]) -> Vec<Option<Passed>> {
-        let mut lap = Lap::new();
+        let mut lap = Lap::new(&GATES);
         positions.iter().map(|&(x, y)| lap.advance(x, y)).collect()
     }
 
@@ -443,10 +371,7 @@ mod tests {
                         center.1 + ahead * forward.1 + left * forward.0,
                     )
                 };
-                let mut lap = Lap {
-                    position: at(from),
-                    passed: index,
-                };
+                let mut lap = Lap::resumed(&GATES, at(from), index);
                 let (x, y) = at(to);
                 lap.advance(x, y)
             };

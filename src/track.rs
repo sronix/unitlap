@@ -11,7 +11,10 @@
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, SQRT_2};
 use std::fmt;
 
+mod lap;
 mod oval;
+
+use lap::Lap;
 
 const LEFT_CORNER_RADIUS: f64 = 15.0;
 const RIGHT_CORNER_RADIUS: f64 = 13.0;
@@ -141,7 +144,7 @@ impl Track {
     /// The centerline point `lookahead` metres past the one nearest to a position.
     pub(crate) fn target(self, x: f64, y: f64, lookahead: f64) -> (f64, f64) {
         let lookahead = match self {
-            Self::Oval => oval::without_whole_laps(lookahead),
+            Self::Oval => lap::without_whole_laps(lookahead, oval::LAP),
             Self::LeftCorner | Self::RightCorner | Self::SBend => lookahead,
         };
         self.centerline(self.locate(x, y).distance + lookahead)
@@ -188,16 +191,20 @@ pub enum Passed {
 /// Follows one drive to the end of its course.
 pub struct Progress {
     track: Track,
-    /// Stays at the start on the open tracks.
-    lap: oval::Lap,
+    /// Has no gates on the open tracks.
+    lap: Lap,
 }
 
 impl Progress {
     /// A drive that is still at the start.
     pub fn new(track: Track) -> Self {
+        let gates: &[_] = match track {
+            Track::LeftCorner | Track::RightCorner | Track::SBend => &[],
+            Track::Oval => &oval::GATES,
+        };
         Self {
             track,
-            lap: oval::Lap::new(),
+            lap: Lap::new(gates),
         }
     }
 
