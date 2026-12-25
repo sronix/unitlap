@@ -109,28 +109,38 @@ fn the_report_has_the_example_on_every_track_at_every_delay() {
 fn the_findings_of_the_example_overlap() {
     let page = experiment().expect("valid runs");
     let cases = cases(&page);
-    assert_eq!(cases.len(), 84);
-    assert_eq!(
-        ["lost", "slower", "closer"].map(|finding| count(&cases, finding)),
-        [9, 68, 30]
-    );
+    assert_eq!(cases.len(), 105);
+    let counts = |cases: &[&Case]| ["lost", "slower", "closer"].map(|name| count(cases, name));
+    assert_eq!(counts(&cases), [12, 72, 34]);
+    // The four tracks before the chicane.
+    assert_eq!(counts(&cases[..84]), [9, 68, 30]);
     let readme = include_str!("../../../README.md");
     for row in [
-        "Lost finishes | 9",
-        "Slower finishes | 68",
-        "Reduced clearance | 30",
+        "Lost finishes | 12",
+        "Slower finishes | 72",
+        "Reduced clearance | 34",
     ] {
         assert!(readme.contains(&format!("| {row} |")), "{row}");
     }
     let both = cases.iter().filter(|case| case.findings.len() == 2);
-    assert_eq!(both.count(), 30);
+    assert_eq!(both.count(), 34);
 
     let pairs = page.tracks.iter().flat_map(|(_, pairs)| pairs);
     let exits = pairs.zip(&cases).filter(|(pair, case)| {
         let is_exit = |drive: &Drive| drive.run().outcome == Outcome::Exit;
         pair.iter().all(is_exit) && case.findings.is_empty() && case.differences.is_none()
     });
-    assert_eq!(exits.count(), 7);
+    assert_eq!(exits.count(), 15);
+    // On the chicane the candidate is a little better at short delays, and at 50 ms both
+    // take the same time.
+    let unchanged: Vec<_> = cases[84..]
+        .iter()
+        .filter(|case| case.findings.is_empty())
+        .filter_map(|case| case.differences)
+        .collect();
+    let times: Vec<i64> = unchanged.iter().map(|&(time, _)| time).collect();
+    assert_eq!(times, [-3, -2, -2, -1, -1, 0]);
+    assert!(unchanged.iter().all(|&(_, clearance)| clearance > 0.0));
 }
 
 #[test]
@@ -144,11 +154,18 @@ fn ties_and_gains_are_no_findings() {
     // The example the other way around.
     let better = report_on(|| towards(3.0, 11.5), || towards(4.0, 11.5));
     let cases = cases(&better);
-    assert_eq!(count(&cases, "lost") + count(&cases, "slower"), 0);
-    let faster = cases.iter().filter_map(|case| case.differences);
-    assert_eq!(faster.filter(|&(time, _)| time < 0).count(), 68);
+    let faster = |cases: &[&Case]| {
+        let differences = cases.iter().filter_map(|case| case.differences);
+        differences.filter(|&(time, _)| time < 0).count()
+    };
+    let (others, chicane) = cases.split_at(84);
+    assert_eq!(count(&cases, "lost") + count(others, "slower"), 0);
+    assert_eq!((faster(others), faster(chicane)), (68, 4));
     // Its smaller clearances at short delays are findings although it is faster.
-    assert_eq!(count(&cases, "closer"), 38);
+    assert_eq!(count(others, "closer"), 38);
+    // On the chicane it is slower at five of the six delays where it is closer.
+    assert_eq!(count(chicane, "closer"), 6);
+    assert_eq!(count(chicane, "slower"), 5);
 }
 
 #[test]
@@ -164,7 +181,7 @@ fn a_timeout_loses_a_finish_and_two_failures_do_not() {
             assert!(case.differences.is_none());
         }
     }
-    assert!((1..84).contains(&finishes));
+    assert!((1..105).contains(&finishes));
 
     let gained = report_on(stop, || towards(4.0, 11.0));
     assert!(cases(&gained).iter().all(|case| case.findings.is_empty()));

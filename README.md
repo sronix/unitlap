@@ -209,10 +209,11 @@ sampled delays. It says nothing about other courses or the delays in between.
 
 ## Drive on other tracks
 
-There are four built-in tracks. The first three are open courses with a 25 m
-straight before the turns and a 35 m straight after them. The oval is a closed
-circuit, described [below](#drive-a-timed-lap). The road is 4 m wide, and the
-vehicle, the starting speed of 11 m/s and the other rules are the same on all four.
+There are five built-in tracks. The first three are open courses with a 25 m
+straight before the turns and a 35 m straight after them. The last two are closed
+circuits, the [oval](#drive-a-timed-lap) and the more demanding
+[chicane](#take-on-the-chicane). The road is 4 m wide, and the vehicle, the starting
+speed of 11 m/s and the other rules are the same on all five.
 
 | Track | Turns (centerline radius) |
 | --- | --- |
@@ -220,6 +221,7 @@ vehicle, the starting speed of 11 m/s and the other rules are the same on all fo
 | `Track::RightCorner` | 90° right (13 m) |
 | `Track::SBend` | 45° left, then 45° right (15 m each) |
 | `Track::Oval` | 180° left, twice (15 m each) |
+| `Track::Chicane` | 90° left (20 m), 90° left (13 m), 37° left, 37° right (15 m each), 180° left (13.5 m) |
 
 `simulate`, `compare` and `record` drive on the left corner. `Track` has methods
 with the same names for any track, so one test can cover all of them:
@@ -249,12 +251,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 | right corner | 17/21 | 21/21 | finish at 7.438 s | finish at 7.326 s |
 | S-bend | 16/21 | 21/21 | exit at 4.074 s | finish at 7.608 s |
 | oval | 12/21 | 20/21 | exit at 2.966 s | finish at 12.211 s |
+| chicane | 10/21 | 16/21 | exit at 4.043 s | exit at 8.772 s |
 
-With 160 ms of delay, the 2 m lookahead leaves the road on the left corner, the
-S-bend and the oval but finishes the tighter right corner, where it first fails at
-170 ms. On the oval it fails at every sampled delay from 120 ms on. The 4 m lookahead
-fails only once, on the oval at 200 ms. These are results on four tracks at the
-sampled delays. They do not show that 4 m is better on every track.
+With 160 ms of delay, the 2 m lookahead leaves the road everywhere but on the tighter
+right corner, where it first fails at 170 ms. On the oval it fails at every sampled delay
+from 120 ms, on the chicane from 100 ms. The 4 m lookahead fails on the oval at 200 ms and
+on the chicane from 160 ms. These are results on five tracks at the sampled delays. They
+do not show that 4 m is better on every track.
 
 A change of controller can keep every finish on one track and lose them on another. The
 2 m `PurePursuit` above and the damped controller in `examples/damped.rs` are two
@@ -269,13 +272,18 @@ open tracks changed. `PurePursuit` uses the sine and cosine of the heading, so i
 had this problem.
 
 `cargo test --locked --test damped` drives the example on every track at all 21 delays.
-With `wrap` it finishes the oval at 19 of them. These three drives still leave the road,
-because `wrap` does not make up for long delays:
+With `wrap` it finishes the oval at 19 of them and the chicane at 16. These eight drives
+still leave the road, because `wrap` does not make up for long delays:
 
 ```text
 S-bend, 190 ms: exit at 4.279 s
 oval, 190 ms: exit at 10.718 s
 oval, 200 ms: exit at 4.387 s
+chicane, 160 ms: exit at 7.678 s
+chicane, 170 ms: exit at 7.598 s
+chicane, 180 ms: exit at 4.859 s
+chicane, 190 ms: exit at 4.558 s
+chicane, 200 ms: exit at 5.076 s
 ```
 
 To see the test fail with the old behavior, replace the body of `wrap` in
@@ -338,6 +346,71 @@ A drive is one lap by one vehicle from a flying start. With `simulate`, `compare
 times therefore differ only by the path taken, which makes them a poor measure of a
 controller. Whether it stays on the road, and with how much clearance, says more. To
 let a controller earn its time, let it [choose the speed](#choose-the-speed-too).
+
+### Take on the chicane
+
+`Track::Chicane` is a harder circuit with the same start, also driven counterclockwise.
+Its hairpin tightens halfway, and after it the road changes direction twice. `S` is the
+start and the numbers are the checkpoints:
+
+```text
+                   ............
+                ..2.          ....
+     ............                ..
+  ....                            ..
+ ..                                1
+..                                 .
+3                                 ..
+.                                ..
+..                              ..
+ ..                           ...
+  ....                     ....
+     ..........S............
+```
+
+From the start the sections are a 10 m straight, the hairpin with 90° at a 20 m and 90° at
+a 13 m centerline radius, 4 m straight, the chicane with about 37° to the left and the same
+to the right, both at 15 m, another 4 m straight, a half circle at 13.5 m and 9 m back to the
+line. A lap is about 141 m long.
+
+| Gate | Where | Center | Direction |
+| --- | --- | --- | --- |
+| Checkpoint 1 | where the hairpin tightens | (5, 20) | +y |
+| Checkpoint 2 | between the arcs of the chicane | (-21, 30) | (-0.8, -0.6) |
+| Checkpoint 3 | halfway around the last turn | (-47.5, 13.5) | -y |
+| Finish | the start line | (-25, 0) | +x |
+
+The gates follow the rules above. With 150 ms of delay the 4 m lookahead still finishes this
+lap, and with 160 ms it does not:
+
+```rust
+use unitlap::{PurePursuit, Track};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    for delay_ms in [150, 160] {
+        let drive = Track::Chicane.record(&mut PurePursuit::new(4.0)?, delay_ms)?;
+        let run = drive.run();
+        println!(
+            "{delay_ms} ms: {} at {:.3} s, minimum clearance {:.3} m, checkpoints at {:?} ms",
+            run.outcome,
+            run.seconds,
+            run.min_clearance,
+            drive.checkpoint_times_ms()
+        );
+    }
+    Ok(())
+}
+```
+
+```text
+150 ms: finish at 12.815 s, minimum clearance 0.760 m, checkpoints at [3766, 6869, 10069] ms
+160 ms: exit at 8.772 s, minimum clearance -0.001 m, checkpoints at [3767, 6874] ms
+```
+
+It gets through the hairpin and the chicane both times. With 160 ms it then leaves the road
+early in the last turn. To see that without writing code, open the
+[comparison page](#compare-two-drives-in-a-browser), choose **Chicane** and move the steering
+delay from 150 to 160 ms. The `tracks` and `compare_drives` examples also cover this circuit.
 
 ## Choose the speed too
 
@@ -412,7 +485,7 @@ such controllers, use `compare_drives`.
 
 `Track::compare_drives` drives two of these controllers on one track at all 21 steering
 delays and returns the same `Comparison` as `compare`. Loop over `Track::ALL` to cover all
-four tracks. This is `tests/drive_regression.rs`, which `cargo test` runs. It allows no
+five tracks. This is `tests/drive_regression.rs`, which `cargo test` runs. It allows no
 lost finish. The two limits at the top, 50 ms and 0.10 m, are only examples. Choose margins
 that suit your controller:
 
@@ -557,7 +630,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - **`samples()`** has the position, heading and clearance at every millisecond,
   from 0 through the check that ended the run. Iterate it to play the drive back.
 - **`checkpoint_times_ms()`** has the times at which the drive passed the checkpoints
-  of the oval. It is empty on the other tracks.
+  of a circuit. It is empty on the open tracks.
 - **`controls()`** has one entry every 10 ms: the curvature the controller
   requested, before the limit, and the curvature applied from that moment to the
   next entry, after the limit and the delay.
@@ -590,11 +663,10 @@ back.
 The log holds the speed, the delay and every request without rounding, in at most
 12,022 bytes. The track, start, timing and vehicle model are not in it; the format
 version stands for them. Version 1 is the left corner, 2 the right corner, 3 the
-S-bend and 4 the oval, all with the same layout. These numbers keep their meaning, so logs saved
-before there were several tracks replay as they did. `replay` rejects any other
-version, also 5, which is for [changing speed](#record-a-drive-with-changing-speed). It
-computes everything else again. It
-checks the log's structure and settings, that every request is finite, and that
+S-bend, 4 the oval and 6 the chicane, all with the same layout. These numbers keep their
+meaning, so older logs replay as they did. `replay` rejects any other version, also 5,
+which is for [changing speed](#record-a-drive-with-changing-speed). It computes everything
+else again. It checks the log's structure and settings, that every request is finite, and that
 the drive uses exactly the requests in the log. There is no checksum: a log with
 changed values that passes these checks describes a different drive.
 
@@ -650,10 +722,10 @@ A `DriveRecording` has the same `track()`, `run()`, `samples()`, `controls()` an
   at rest or at 20 m/s. If one of these speeds is reached between two samples, the vehicle
   changes speed for only a part of that millisecond.
 
-The log has format version 5 for every track and names the track in its header. It holds the
-delay and both parts of every request without rounding, in at most 24,016 bytes, and no
-results. `replay_drive` makes the same checks as `replay` and has the same limits on
-exactness. It reads only version 5, and `replay` reads only 1 to 4.
+The log has format version 5 for every track and names the track in its header, by the
+numbers 1 to 5 in the order of [the table](#drive-on-other-tracks). It holds the delay and
+both parts of every request without rounding, in at most 24,016 bytes, and no results. `replay_drive` makes the same checks as `replay` and has the same limits on
+exactness. It reads only version 5, and `replay` reads only 1 to 4 and 6.
 
 ## Compare two drives in a browser
 
@@ -665,8 +737,8 @@ and from disk.
 cargo run --locked --example viewer > viewer.html
 ```
 
-This page has the 2 m and the 4 m lookahead at 11 m/s on all four tracks at all 21
-steering delays, 168 drives in about 13 MB. It opens on the left corner at 160 ms, paused
+This page has the 2 m and the 4 m lookahead at 11 m/s on all five tracks at all 21
+steering delays, 210 drives in about 17 MB. It opens on the left corner at 160 ms, paused
 where the original leaves the road. Another track or delay opens at its first exit, or at
 the start if both runs finish.
 
@@ -740,20 +812,21 @@ target 11.5 m/s:
 cargo run --locked --example viewer -- --regressions > regressions.html
 ```
 
-The file has all 168 drives in about 23 MB and works offline like the others. The report shows
-the four tracks by the 21 steering delays, 84 cases, and three lists that you can highlight:
+The file has all 210 drives in about 31 MB and works offline like the others. The report shows
+the five tracks by the 21 steering delays, 105 cases, and three lists that you can highlight:
 
 | List | Cases | Contains | A case opens at |
 | --- | ---: | --- | --- |
-| Lost finishes | 9 | only the baseline finished; the candidate left the road or timed out | the end of the candidate's drive |
-| Slower finishes | 68 | both finished, the candidate later | the baseline's finish, with the candidate still on its way |
-| Reduced clearance | 30 | both finished, the candidate's minimum clearance is smaller | the candidate's minimum clearance |
+| Lost finishes | 12 | only the baseline finished; the candidate left the road or timed out | the end of the candidate's drive |
+| Slower finishes | 72 | both finished, the candidate later | the baseline's finish, with the candidate still on its way |
+| Reduced clearance | 34 | both finished, the candidate's minimum clearance is smaller | the candidate's minimum clearance |
 
 These are `lost_finishes()`, `slower_finishes()` and `reduced_clearance()` of `compare_drives`,
 [without a tolerance](#catch-a-regression-with-changing-speed). The limits of 50 ms and 0.10 m in
-the test above do not apply here. The lists overlap: all 30 cases with reduced clearance are also
-slower. In seven cases neither controller finished. Those are in no list, because nothing was lost,
-but they are not a pass either.
+the test above do not apply here. The lists overlap: all 34 cases with reduced clearance are also
+slower. In 15 cases neither controller finished. Those are in no list, because nothing was lost,
+but they are not a pass either. In the other six cases, on the chicane at up to 50 ms, both
+finished and the candidate was not worse.
 
 - **Choosing a case:** press it to replay both drives side by side, with the controls described
   above. The Tab key reaches one case, and the arrow keys, Home and End move to the others. Any case
@@ -840,7 +913,7 @@ could in principle finish again.
 The controller settings were picked by hand, and `revised` was compared on the
 same corner that exposed the failure. The experiment has no braking, and the
 model has no tire slip, sensor error or traffic. The results say nothing about
-courses other than the four built-in tracks or about the safety of a real vehicle.
+courses other than the five built-in tracks or about the safety of a real vehicle.
 
 ## Command output
 
@@ -893,7 +966,7 @@ checks every 0.5 ms.
 The files in `tests/` other than `cli.rs` use only the public interface.
 
 The tests of `examples/viewer` compare every number in the page with the recordings, and the
-report with `compare_drives` in all 84 cases. The lookups and the playback in its `model.js` and
+report with `compare_drives` in all 105 cases. The lookups and the playback in its `model.js` and
 the words and times in its `report.js` have their own tests, which run in Node.js. No check opens
 the page in a browser, so look at it yourself after changing its layout or controls.
 

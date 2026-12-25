@@ -2,7 +2,7 @@
 //!
 //! The open tracks are a straight, one or two tangent arcs and a second straight. On
 //! each the first arc starts at the origin, where the road points along +x. The
-//! closed one is in [`oval`].
+//! closed ones are in [`oval`] and [`chicane`], and [`lap`] has what they share.
 //!
 //! On the open tracks only left turns that start at the origin are worked out here.
 //! The right corner is a mirrored left one. The S-bend is its own first half, up to
@@ -11,6 +11,7 @@
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_2, FRAC_PI_4, SQRT_2};
 use std::fmt;
 
+mod chicane;
 mod lap;
 mod oval;
 
@@ -37,7 +38,7 @@ const DISK_RADIUS: f64 = 0.9;
 const CENTERED_CLEARANCE: f64 = ROAD_HALF_WIDTH - DISK_RADIUS;
 
 /// Where every run starts: on the centerline, at the beginning of an open track's
-/// approach or halfway along the lower straight of the oval.
+/// approach or on the start line of a circuit.
 pub const START: Pose = Pose {
     x: -APPROACH_LENGTH,
     y: 0.0,
@@ -62,9 +63,9 @@ pub struct Pose {
 ///
 /// The first three are open courses: a 25 m straight, the turns and a 35 m straight,
 /// each tangent to the next. A drive finishes at the end of the second straight.
-/// [`Oval`](Self::Oval) is a closed circuit, and a drive finishes after one lap. The
-/// road is 4 m wide, and the vehicle, the speed of 11 m/s at the start and all other
-/// rules are the same on every track.
+/// [`Oval`](Self::Oval) and [`Chicane`](Self::Chicane) are closed circuits, and a drive
+/// finishes after one lap. The road is 4 m wide, and the vehicle, the speed of 11 m/s at
+/// the start and all other rules are the same on every track.
 ///
 /// [`simulate`](Self::simulate), [`compare`](Self::compare) and
 /// [`record`](Self::record) drive on the chosen track. The free functions with the
@@ -117,6 +118,32 @@ pub enum Track {
     /// [`Recording::checkpoint_times_ms`](crate::Recording::checkpoint_times_ms) has
     /// the times at the three checkpoints.
     Oval,
+    /// A closed circuit with a hairpin that tightens and a chicane, driven
+    /// counterclockwise. A lap is 27 + 30π + 30 atan(3/4) m along the centerline,
+    /// about 141 m. These are its sections in driving order:
+    ///
+    /// | Section | Centerline | Ends at |
+    /// | --- | --- | --- |
+    /// | Straight | 10 m | `(-15, 0)` |
+    /// | Hairpin, first half | 90° left, 20 m radius | `(5, 20)` |
+    /// | Hairpin, second half | 90° left, 13 m radius | `(-8, 33)` |
+    /// | Straight | 4 m | `(-12, 33)` |
+    /// | Chicane, first arc | atan(3/4), about 37°, left, 15 m radius | `(-21, 30)` |
+    /// | Chicane, second arc | the same angle right, 15 m radius | `(-30, 27)` |
+    /// | Straight | 4 m | `(-34, 27)` |
+    /// | Last turn | 180° left, 13.5 m radius | `(-34, 0)` |
+    /// | Straight | 9 m | `(-25, 0)` |
+    ///
+    /// The start is at `(-25, 0)`, heading along +x. The gates count by the same rules
+    /// as those of the [`Oval`](Self::Oval), but they do not divide the lap evenly:
+    ///
+    /// | Gate | Center | Direction |
+    /// | --- | --- | --- |
+    /// | 1, where the hairpin tightens | `(5, 20)` | +y |
+    /// | 2, between the arcs of the chicane | `(-21, 30)` | `(-0.8, -0.6)` |
+    /// | 3, halfway around the last turn | `(-47.5, 13.5)` | -y |
+    /// | Finish, the start line | `(-25, 0)` | +x |
+    Chicane,
 }
 
 impl fmt::Display for Track {
@@ -126,25 +153,36 @@ impl fmt::Display for Track {
             Self::RightCorner => "right corner",
             Self::SBend => "S-bend",
             Self::Oval => "oval",
+            Self::Chicane => "chicane",
         })
     }
 }
 
 impl Track {
     /// Every built-in track, the reference track first.
-    pub const ALL: &'static [Self] =
-        &[Self::LeftCorner, Self::RightCorner, Self::SBend, Self::Oval];
+    pub const ALL: &'static [Self] = &[
+        Self::LeftCorner,
+        Self::RightCorner,
+        Self::SBend,
+        Self::Oval,
+        Self::Chicane,
+    ];
 
     /// Distance from the disk to the road edge. Negative once the disk has crossed
     /// it.
     pub(crate) fn clearance(self, x: f64, y: f64) -> f64 {
-        CENTERED_CLEARANCE - self.locate(x, y).offset
+        let offset = match self {
+            Self::Chicane => chicane::offset(x, y),
+            _ => self.locate(x, y).offset,
+        };
+        CENTERED_CLEARANCE - offset
     }
 
     /// The centerline point `lookahead` metres past the one nearest to a position.
     pub(crate) fn target(self, x: f64, y: f64, lookahead: f64) -> (f64, f64) {
         let lookahead = match self {
             Self::Oval => lap::without_whole_laps(lookahead, oval::LAP),
+            Self::Chicane => lap::without_whole_laps(lookahead, chicane::LAP),
             Self::LeftCorner | Self::RightCorner | Self::SBend => lookahead,
         };
         self.centerline(self.locate(x, y).distance + lookahead)
@@ -164,6 +202,7 @@ impl Track {
             }
             Self::SBend => turn_centerline(S_BEND_RADIUS, distance),
             Self::Oval => oval::centerline(distance),
+            Self::Chicane => chicane::centerline(distance),
         }
     }
 
@@ -175,6 +214,7 @@ impl Track {
             Self::RightCorner => locate_on_corner(RIGHT_CORNER_RADIUS, x, -y),
             Self::SBend => locate_on_s_bend(x, y),
             Self::Oval => oval::locate(x, y),
+            Self::Chicane => chicane::locate(x, y),
         }
     }
 }
@@ -182,7 +222,7 @@ impl Track {
 /// Something that counts towards the end of the course.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Passed {
-    /// The next checkpoint of the oval.
+    /// The next checkpoint of a circuit.
     Checkpoint,
     /// The end of the course.
     Finish,
@@ -201,6 +241,7 @@ impl Progress {
         let gates: &[_] = match track {
             Track::LeftCorner | Track::RightCorner | Track::SBend => &[],
             Track::Oval => &oval::GATES,
+            Track::Chicane => &chicane::GATES,
         };
         Self {
             track,
@@ -215,7 +256,7 @@ impl Progress {
             Track::LeftCorner => y >= LEFT_CORNER_RADIUS + EXIT_LENGTH,
             Track::RightCorner => -y >= RIGHT_CORNER_RADIUS + EXIT_LENGTH,
             Track::SBend => x >= S_BEND_END.0 + EXIT_LENGTH,
-            Track::Oval => return self.lap.advance(x, y),
+            Track::Oval | Track::Chicane => return self.lap.advance(x, y),
         };
         is_finished.then_some(Passed::Finish)
     }
@@ -224,7 +265,7 @@ impl Progress {
 /// A position relative to the centerline.
 struct RoadPosition {
     /// Distance along the centerline from the start of the first turn, or from the
-    /// start of the drive on the oval.
+    /// start of the drive on a circuit.
     distance: f64,
     /// Unsigned distance to the side of the centerline.
     offset: f64,
@@ -338,10 +379,10 @@ fn locate_on_circle(radius: f64, x: f64, below_center: f64) -> RoadPosition {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use Track::{LeftCorner, Oval, RightCorner, SBend};
+    use Track::{Chicane, LeftCorner, Oval, RightCorner, SBend};
 
-    /// The tracks with two straights that go on without end. The oval has its own
-    /// tests.
+    /// The tracks with two straights that go on without end. The circuits have their
+    /// own tests.
     const OPEN: [Track; 3] = [LeftCorner, RightCorner, SBend];
 
     fn assert_close(actual: f64, expected: f64) {
@@ -365,7 +406,7 @@ mod tests {
                 (15.0 * FRAC_PI_4, 1.0 / 15.0),
                 (15.0 * FRAC_PI_4, -1.0 / 15.0),
             ],
-            Oval => unreachable!("the oval is not an open track"),
+            Oval | Chicane => unreachable!("the {track} is not an open track"),
         }
     }
 
@@ -574,7 +615,7 @@ mod tests {
 
     #[test]
     fn every_open_track_is_covered() {
-        let all: Vec<_> = OPEN.into_iter().chain([Oval]).collect();
+        let all: Vec<_> = OPEN.into_iter().chain([Oval, Chicane]).collect();
         assert_eq!(Track::ALL, all);
     }
 

@@ -89,7 +89,7 @@ impl DriveRecording {
         &self.history.requested_accelerations
     }
 
-    /// When the drive passed each checkpoint of [`Track::Oval`], as in
+    /// When the drive passed each checkpoint of a circuit, as in
     /// [`Recording::checkpoint_times_ms`](crate::Recording::checkpoint_times_ms).
     pub fn checkpoint_times_ms(&self) -> &[usize] {
         &self.history.common.checkpoint_times_ms
@@ -112,11 +112,11 @@ impl DriveRecording {
     ///
     /// Integers are unsigned 16-bit and the other numbers are IEEE 754 doubles, all
     /// little-endian. The tracks are 1 for [`Track::LeftCorner`], 2 for
-    /// [`Track::RightCorner`], 3 for [`Track::SBend`] and 4 for [`Track::Oval`]. These
-    /// numbers keep their meaning. The version also stands for the start, the timing and
-    /// the vehicle model, with its limits.
+    /// [`Track::RightCorner`], 3 for [`Track::SBend`], 4 for [`Track::Oval`] and 5 for
+    /// [`Track::Chicane`]. These numbers keep their meaning. The version also stands for
+    /// the start, the timing and the vehicle model, with its limits.
     ///
-    /// [`Recording::to_log`](crate::Recording::to_log) writes versions 1 to 4, which
+    /// [`Recording::to_log`](crate::Recording::to_log) writes versions 1 to 4 and 6, which
     /// only [`replay`](crate::replay) reads. It does not read this one.
     pub fn to_log(&self) -> Vec<u8> {
         let steering = self.controls().iter().map(|control| control.requested);

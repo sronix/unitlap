@@ -36,8 +36,8 @@ pub const SAMPLES_PER_CONTROL: usize = 10;
 /// How a run ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
-    /// The center of the disk reached the end of the course. On [`Track::Oval`] that
-    /// takes a whole lap through every checkpoint.
+    /// The center of the disk reached the end of the course. On [`Track::Oval`] and
+    /// [`Track::Chicane`] that takes a whole lap through every checkpoint.
     Finish,
     /// The disk crossed the road edge.
     Exit,

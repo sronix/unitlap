@@ -20,6 +20,8 @@ const START: Pose = Pose {
 /// How far the drawn road goes on before the start and after the finish of an open
 /// track.
 const RUN_OFF: f64 = 3.0;
+/// Angle of both arcs of the chicane, the arctangent of 3/4.
+const BEND: f64 = 0.643_501_108_793_284_4;
 
 pub struct Course {
     /// Length in metres and curvature in 1/m of every section from start to finish.
@@ -85,6 +87,27 @@ impl Course {
                 checkpoints: &[10.0 + 7.5 * PI, 20.0 + 15.0 * PI, 30.0 + 22.5 * PI],
                 frame: [-535, -335, 570, 370],
                 scale_bar: [-300, -105],
+                label_sides: [1.0, 1.0],
+            },
+            Track::Chicane => Self {
+                sections: &[
+                    (10.0, 0.0),
+                    (10.0 * PI, 1.0 / 20.0),
+                    (6.5 * PI, 1.0 / 13.0),
+                    (4.0, 0.0),
+                    (15.0 * BEND, 1.0 / 15.0),
+                    (15.0 * BEND, -1.0 / 15.0),
+                    (4.0, 0.0),
+                    (13.5 * PI, 1.0 / 13.5),
+                    (9.0, 0.0),
+                ],
+                checkpoints: &[
+                    10.0 + 10.0 * PI,
+                    14.0 + 16.5 * PI + 15.0 * BEND,
+                    18.0 + 23.25 * PI + 30.0 * BEND,
+                ],
+                frame: [-510, -365, 595, 400],
+                scale_bar: [-300, -116],
                 label_sides: [1.0, 1.0],
             },
             _ => unimplemented!("no plan for the {track}"),
@@ -219,6 +242,9 @@ mod tests {
                  A150 150 0 0 1 212.132 -87.868L592.132 -87.868",
                 "M-250 0L-150 0A150 150 0 0 0 -150 -300L-350 -300\
                  A150 150 0 0 0 -350 0L-250 0Z",
+                "M-250 0L-150 0A200 200 0 0 0 50 -200A130 130 0 0 0 -80 -330L-120 -330\
+                 A150 150 0 0 0 -210 -300A150 150 0 0 1 -300 -270L-340 -270\
+                 A135 135 0 0 0 -340 0L-250 0Z",
             ]
         );
     }
@@ -250,15 +276,26 @@ mod tests {
     /// Each line of a circuit crosses the road at a gate that the library documents.
     #[test]
     fn the_lines_of_the_circuits_are_their_gates() {
-        for (track, gates) in [(
-            Track::Oval,
-            [
-                ((0.0, 15.0), (0.0, 1.0)),
-                ((-25.0, 30.0), (-1.0, 0.0)),
-                ((-50.0, 15.0), (0.0, -1.0)),
-                ((-25.0, 0.0), (1.0, 0.0)),
-            ],
-        )] {
+        for (track, gates) in [
+            (
+                Track::Oval,
+                [
+                    ((0.0, 15.0), (0.0, 1.0)),
+                    ((-25.0, 30.0), (-1.0, 0.0)),
+                    ((-50.0, 15.0), (0.0, -1.0)),
+                    ((-25.0, 0.0), (1.0, 0.0)),
+                ],
+            ),
+            (
+                Track::Chicane,
+                [
+                    ((5.0, 20.0), (0.0, 1.0)),
+                    ((-21.0, 30.0), (-0.8, -0.6)),
+                    ((-47.5, 13.5), (0.0, -1.0)),
+                    ((-25.0, 0.0), (1.0, 0.0)),
+                ],
+            ),
+        ] {
             let lines = Course::of(track).lines();
             let labels: Vec<_> = lines.iter().map(|line| line.label.as_str()).collect();
             assert_eq!(labels, ["1", "2", "3", "Start and finish"]);
@@ -274,7 +311,7 @@ mod tests {
     /// Marks and type keep their size on the screen, so they need more of a small plan.
     #[test]
     fn the_scale_of_a_circuit_fits_between_its_labels() {
-        for track in [Track::Oval] {
+        for track in [Track::Oval, Track::Chicane] {
             assert_scale_fits(&Course::of(track));
         }
     }

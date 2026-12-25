@@ -25,6 +25,8 @@ fn version(track: Track) -> u16 {
         Track::RightCorner => 2,
         Track::SBend => 3,
         Track::Oval => 4,
+        // 5 is `DRIVE_VERSION`.
+        Track::Chicane => 6,
     }
 }
 
@@ -35,6 +37,7 @@ fn track_number(track: Track) -> u16 {
         Track::RightCorner => 2,
         Track::SBend => 3,
         Track::Oval => 4,
+        Track::Chicane => 5,
     }
 }
 
@@ -90,7 +93,7 @@ impl fmt::Display for ReplayError {
             Self::UnsupportedVersion { version } => {
                 write!(
                     f,
-                    "unsupported log version {version}: expected 1, 2, 3 or 4"
+                    "unsupported log version {version}: expected 1, 2, 3, 4 or 6"
                 )
             }
             Self::Truncated => f.write_str("the log is incomplete"),
@@ -133,7 +136,7 @@ impl Error for ReplayError {}
 pub enum DriveReplayError {
     /// The bytes do not begin like a log.
     NotALog,
-    /// The log has another format version than 5. Versions 1 to 4 are drives at
+    /// The log has another format version than 5. Versions 1 to 4 and 6 are drives at
     /// constant speed, which [`replay`](crate::replay) reads.
     UnsupportedVersion {
         /// The version in the log.
@@ -189,7 +192,7 @@ impl fmt::Display for DriveReplayError {
                 return Ok(());
             }
             Self::UnsupportedTrack { number } => {
-                return write!(f, "unknown track {number}: expected 1, 2, 3 or 4");
+                return write!(f, "unknown track {number}: expected 1, 2, 3, 4 or 5");
             }
             Self::Truncated => return ReplayError::Truncated.fmt(f),
             Self::TrailingBytes { count } => return ReplayError::TrailingBytes { count }.fmt(f),
