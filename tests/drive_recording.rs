@@ -190,7 +190,7 @@ fn driven_laps_and_corners_are_recorded_and_replayed_exactly() {
                 outcomes.push(recording.run().outcome);
                 let passed = recording.checkpoint_times_ms();
                 assert!(passed.is_sorted());
-                if track != Track::Oval {
+                if !matches!(track, Track::Oval | Track::Chicane) {
                     assert!(passed.is_empty());
                 }
             }
@@ -434,6 +434,7 @@ fn a_version_5_log_keeps_its_bytes_and_its_meaning() {
         (2, Track::RightCorner),
         (3, Track::SBend),
         (4, Track::Oval),
+        (5, Track::Chicane),
     ] {
         let recording = track.record_drive(|_| DriveCommand::new(0.0, 0.0), 0);
         let log = recording.expect("valid commands").to_log();
@@ -449,12 +450,22 @@ fn neither_kind_of_log_is_taken_for_the_other() {
         error,
         ReplayError::UnsupportedVersion { version: 5 }
     ));
-    for (version, &track) in (1..).zip(Track::ALL) {
+    // Version 5 lies between those of the constant speed.
+    let versions = [1, 2, 3, 4, 6];
+    assert_eq!(versions.len(), Track::ALL.len());
+    for (version, &track) in versions.into_iter().zip(Track::ALL) {
         let mut steering = PurePursuit::new(4.0).expect("valid lookahead");
         let constant = track.record(&mut steering, 100).expect("valid run");
         let error = rejection(&constant.to_log());
         assert!(
             matches!(error, DriveReplayError::UnsupportedVersion { version: v } if v == version)
+        );
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "unsupported log version {version}: expected 5, \
+                 and this is a drive at constant speed"
+            )
         );
     }
 }
@@ -538,8 +549,8 @@ fn replay_errors_say_what_is_wrong() {
         (Vec::new(), "not a unitlap log"),
         (with(&saved, 0, b"U"), "not a unitlap log"),
         (
-            with(&saved, VERSION, &[6]),
-            "unsupported log version 6: expected 5",
+            with(&saved, VERSION, &[7]),
+            "unsupported log version 7: expected 5",
         ),
         (
             with(&saved, VERSION, &[0, 5]),
@@ -551,11 +562,15 @@ fn replay_errors_say_what_is_wrong() {
         ),
         (
             with(&saved, TRACK, &[0]),
-            "unknown track 0: expected 1, 2, 3 or 4",
+            "unknown track 0: expected 1, 2, 3, 4 or 5",
+        ),
+        (
+            with(&saved, TRACK, &[6]),
+            "unknown track 6: expected 1, 2, 3, 4 or 5",
         ),
         (
             with(&saved, TRACK, &[1, 1]),
-            "unknown track 257: expected 1, 2, 3 or 4",
+            "unknown track 257: expected 1, 2, 3, 4 or 5",
         ),
         (
             with(&saved, DELAY, &[25]),

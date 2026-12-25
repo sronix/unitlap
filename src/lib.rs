@@ -15,12 +15,12 @@
 //! The free functions [`simulate`], [`compare`] and [`record`] drive on the left
 //! corner, [`Track::LeftCorner`]: a 25 m straight, a 90° left turn with a 15 m
 //! centerline radius and a 35 m straight, on a road 4 m wide. To drive on any
-//! built-in track, among them a tighter right turn, an S-bend and a closed circuit,
+//! built-in track, among them a tighter right turn, an S-bend and two closed circuits,
 //! use the methods [`Track::simulate`], [`Track::compare`] and [`Track::record`].
 //! [`replay`] takes the track from the log, so it has no such method.
 //!
-//! On the circuit, [`Track::Oval`], a drive finishes after one lap through three
-//! checkpoints in order. [`Recording::checkpoint_times_ms`] has their times.
+//! On the circuits, [`Track::Oval`] and [`Track::Chicane`], a drive finishes after one lap
+//! through three checkpoints in order. [`Recording::checkpoint_times_ms`] has their times.
 //!
 //! The vehicle is a disk with a 0.9 m radius that starts on the centerline. In all of
 //! the above its speed is constant. [`simulate`], [`compare`] and [`record`] drive at

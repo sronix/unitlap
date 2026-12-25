@@ -79,8 +79,8 @@ impl Recording {
         &self.controls
     }
 
-    /// When the drive passed each checkpoint of [`Track::Oval`], in milliseconds
-    /// since the start and in the order of the lap.
+    /// When the drive passed each checkpoint of [`Track::Oval`] or
+    /// [`Track::Chicane`], in milliseconds since the start and in the order of the lap.
     ///
     /// Each is the time of the first sample at or past the checkpoint. There are three
     /// after a full lap, and only those that were reached if the drive ended early.
@@ -121,7 +121,7 @@ impl Recording {
     /// Integers are unsigned 16-bit and the other numbers are IEEE 754 doubles,
     /// all little-endian. The version also stands for everything that the log
     /// does not store: the track, the start, the timing and the vehicle model. The
-    /// layout is the same in every version, and these numbers keep their meaning:
+    /// layout is the same in all of these versions, and the numbers keep their meaning:
     ///
     /// | Version | Track |
     /// | --- | --- |
@@ -129,6 +129,10 @@ impl Recording {
     /// | 2 | [`Track::RightCorner`] |
     /// | 3 | [`Track::SBend`] |
     /// | 4 | [`Track::Oval`] |
+    /// | 6 | [`Track::Chicane`] |
+    ///
+    /// Version 5 is another layout, for
+    /// [drives at changing speed](crate::DriveRecording::to_log).
     pub fn to_log(&self) -> Vec<u8> {
         let requests = self.controls.iter().map(|control| control.requested);
         log::encode(self.track, self.speed, self.run.delay_ms, requests)

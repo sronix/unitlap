@@ -107,7 +107,7 @@ fn assert_shows(json: &str, recording: &Drive) {
 }
 
 #[test]
-fn the_built_in_page_has_all_168_drives_in_order() {
+fn the_built_in_page_has_all_210_drives_in_order() {
     let comparison = built_in().expect("valid runs");
     assert_eq!(comparison.delays, Vec::from_iter((0..=200).step_by(10)));
     let json = comparison.to_json();
@@ -164,6 +164,25 @@ fn an_early_exit_keeps_the_checkpoints_it_reached() {
     assert_eq!(field(&exit, "checkpoints"), "[3066,6124]");
     let exit = drive(&record(Track::Oval, 2.0, 160));
     assert_eq!(field(&exit, "checkpoints"), "[]");
+}
+
+/// The label of an oblique gate is beside the end of its line and not at a corner.
+#[test]
+fn an_oblique_gate_is_drawn_at_its_angle() {
+    let drives = || Drive::Constant(record(Track::Chicane, 4.0, 160));
+    let comparison = pair([drives(), drives()]).expect("the same track");
+    let json = comparison.to_json();
+    for line in [
+        r#"{"label":"1","at":[50,-200],"turned":-90,"toward":[-1,0]}"#,
+        r#"{"label":"2","at":[-210,-300],"turned":-216.87,"toward":[0.6,0.8]}"#,
+        r#"{"label":"3","at":[-475,-135],"turned":-270,"toward":[1,0]}"#,
+        r#"{"label":"Start and finish","at":[-250,0],"turned":0,"toward":[0,-1]}"#,
+    ] {
+        assert!(json.contains(line), "{line}");
+    }
+    let shown = drive(&record(Track::Chicane, 4.0, 160));
+    assert_eq!(field(&shown, "checkpoints"), "[3767,6874]");
+    assert_eq!(field(&shown, "end"), "8772");
 }
 
 #[test]
@@ -274,7 +293,7 @@ fn damaged_logs_are_rejected() {
     );
     assert_eq!(
         error(&with(&log, VERSION, &[9])),
-        "unsupported log version 9: expected 1, 2, 3, 4 or 5"
+        "unsupported log version 9: expected 1, 2, 3, 4, 5 or 6"
     );
     assert_eq!(
         error(&with(&log, SPEED, &12.0_f64.to_le_bytes())),
@@ -320,6 +339,15 @@ fn logs_from_different_tracks_are_rejected() {
     assert_eq!(
         pair(drives).err().expect("two tracks"),
         "the logs are from different tracks: run A is on the left corner and run B on the oval"
+    );
+    // Both circuits, one drive at constant and one at changing speed.
+    let drives = [
+        constant(Track::Chicane),
+        Drive::Paced(stop_and_go(Track::Oval, 0)),
+    ];
+    assert_eq!(
+        pair(drives).err().expect("two tracks"),
+        "the logs are from different tracks: run A is on the chicane and run B on the oval"
     );
 }
 
@@ -572,7 +600,7 @@ fn damaged_logs_with_changing_speed_are_rejected() {
     assert_eq!(error(&log[..log.len() - 1]), "the log is incomplete");
     assert_eq!(
         error(&with(&log, 10, &[7])),
-        "unknown track 7: expected 1, 2, 3 or 4"
+        "unknown track 7: expected 1, 2, 3, 4 or 5"
     );
     let not_a_number = with(&log, 24, &f64::NAN.to_le_bytes());
     assert!(error(&not_a_number).starts_with("the log requests an acceleration of NaN"));

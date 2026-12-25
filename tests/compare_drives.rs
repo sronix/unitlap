@@ -106,7 +106,7 @@ fn every_pair_holds_both_drives_at_its_delay() {
         assert_eq!(comparison.pairs(), expected, "{track}");
         pairs += expected.len();
     }
-    assert_eq!(pairs, 84);
+    assert_eq!(pairs, 105);
     assert!(slowest.get() < 9.5 && fastest.get() > 12.5);
 }
 
@@ -196,7 +196,7 @@ fn losses_become_gains_and_slower_becomes_faster_when_the_controllers_swap() {
 
 #[test]
 fn exits_and_timeouts_are_results_without_a_time_or_clearance_to_compare() {
-    let finishes = || towards(5.0, 11.0);
+    let finishes = || towards(6.0, 11.0);
     let stops = || stopping(usize::MAX);
     let exits = || |_: &Observation| DriveCommand::new(0.0, 0.0);
     for &track in Track::ALL {

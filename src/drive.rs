@@ -407,7 +407,8 @@ mod tests {
                     for (coarse, fine) in checkpoints.iter().zip(&fine_checkpoints) {
                         assert!((2 * coarse - 1..=2 * coarse).contains(fine), "{case}");
                     }
-                    if track == Track::Oval && coarse.outcome == Outcome::Finish {
+                    let is_circuit = matches!(track, Track::Oval | Track::Chicane);
+                    if is_circuit && coarse.outcome == Outcome::Finish {
                         assert_eq!(checkpoints.len(), 3, "{case}");
                     }
                 }

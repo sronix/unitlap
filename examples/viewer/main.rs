@@ -175,7 +175,7 @@ fn read_log(source: impl Read) -> Result<Drive, String> {
         .map(Drive::Paced)
         .map_err(|error| match error {
             DriveReplayError::UnsupportedVersion { .. } => {
-                format!("unsupported log version {version}: expected 1, 2, 3, 4 or 5")
+                format!("unsupported log version {version}: expected 1, 2, 3, 4, 5 or 6")
             }
             error => error.to_string(),
         })
