@@ -17,7 +17,7 @@ pub struct Distance {
     center: (f64, f64),
 }
 
-/// A position from which to compare distances.
+/// A finite position from which to compare distances.
 #[derive(Clone, Copy)]
 pub struct Position {
     x: f64,

@@ -125,6 +125,30 @@ fn targets_wrap_around_the_lap_in_both_directions() {
     }
 }
 
+/// No point of the road is the nearest to such a position.
+#[test]
+fn a_position_that_is_not_finite_has_no_target() {
+    let (inf, nan) = (f64::INFINITY, f64::NAN);
+    let mut positions = vec![(-32.0, -inf), (0.0, -inf), (-40.0, inf)];
+    for wrong in [inf, -inf, nan] {
+        for other in [0.0, 20.0, -32.0, f64::MAX, inf, -inf, nan] {
+            positions.extend([(wrong, other), (other, wrong)]);
+        }
+    }
+    for position in positions {
+        for lookahead in [0.0, 4.0, -1e300] {
+            let (x, y) = target(position, lookahead);
+            assert!(x.is_nan() && y.is_nan(), "{position:?}: ({x}, {y})");
+        }
+    }
+    // The largest finite numbers still have one.
+    let max = f64::MAX;
+    for position in [(max, max), (max, -max), (-max, max), (-max, -max)] {
+        let (x, y) = target(position, 0.0);
+        assert!(x.is_finite() && y.is_finite(), "{position:?}: ({x}, {y})");
+    }
+}
+
 #[test]
 fn every_lap_passes_the_gates_where_its_samples_cross_them() {
     // How many checkpoints each lookahead reaches where it does not finish.

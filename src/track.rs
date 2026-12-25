@@ -181,6 +181,10 @@ impl Track {
 
     /// The centerline point `lookahead` metres past the one nearest to a position.
     pub(crate) fn target(self, x: f64, y: f64, lookahead: f64) -> (f64, f64) {
+        // The projection onto the chicane needs a finite position.
+        if self == Self::Chicane && !(x.is_finite() && y.is_finite()) {
+            return (f64::NAN, f64::NAN);
+        }
         let lookahead = match self {
             Self::Oval => lap::without_whole_laps(lookahead, oval::LAP),
             Self::Chicane => lap::without_whole_laps(lookahead, chicane::LAP),

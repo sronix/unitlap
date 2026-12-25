@@ -281,8 +281,8 @@ pub fn offset(x: f64, y: f64) -> f64 {
     nearest
 }
 
-/// Projects a position onto the nearest centerline point, or the one that comes first
-/// after the start if several are equally near.
+/// Projects a finite position onto the nearest centerline point, or the one that comes
+/// first after the start if several are equally near.
 pub fn locate(x: f64, y: f64) -> RoadPosition {
     let offsets = candidates(x, y).map(|section| (section, section.offset(x, y)));
     let nearest = offsets.reduce(|nearest, next| {
