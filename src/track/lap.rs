@@ -44,7 +44,10 @@ impl Gate {
             return false;
         }
         let side = from_side + (to_side - from_side) * before / (before - after);
-        side.abs() <= ROAD_HALF_WIDTH * self.forward.0.hypot(self.forward.1)
+        // Squares give the same answer as lengths and need no root.
+        let (forward_x, forward_y) = self.forward;
+        let square = forward_x * forward_x + forward_y * forward_y;
+        side * side <= ROAD_HALF_WIDTH * ROAD_HALF_WIDTH * square
     }
 }
 
