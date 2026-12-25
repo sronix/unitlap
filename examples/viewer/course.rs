@@ -24,8 +24,9 @@ const RUN_OFF: f64 = 3.0;
 pub struct Course {
     /// Length in metres and curvature in 1/m of every section from start to finish.
     sections: &'static [(f64, f64)],
-    /// The course ends where it starts.
-    is_closed: bool,
+    /// Distances from the start to the checkpoints. A course that has them ends where it
+    /// starts.
+    checkpoints: &'static [f64],
     /// Left, top, width and height of the plan in its own units.
     pub frame: [i32; 4],
     /// Left end of the 10 m scale bar.
@@ -49,14 +50,14 @@ impl Course {
         match track {
             Track::LeftCorner => Self {
                 sections: &[(25.0, 0.0), (7.5 * PI, 1.0 / 15.0), (35.0, 0.0)],
-                is_closed: false,
+                checkpoints: &[],
                 frame: [-290, -545, 475, 580],
                 scale_bar: [-280, -500],
                 label_sides: [1.0, 1.0],
             },
             Track::RightCorner => Self {
                 sections: &[(25.0, 0.0), (6.5 * PI, -1.0 / 13.0), (35.0, 0.0)],
-                is_closed: false,
+                checkpoints: &[],
                 frame: [-290, -35, 475, 580],
                 scale_bar: [-280, 510],
                 label_sides: [-1.0, -1.0],
@@ -68,7 +69,7 @@ impl Course {
                     (3.75 * PI, -1.0 / 15.0),
                     (35.0, 0.0),
                 ],
-                is_closed: false,
+                checkpoints: &[],
                 frame: [-290, -125, 895, 160],
                 scale_bar: [-280, -85],
                 label_sides: [1.0, -1.0],
@@ -81,13 +82,17 @@ impl Course {
                     (15.0 * PI, 1.0 / 15.0),
                     (10.0, 0.0),
                 ],
-                is_closed: true,
+                checkpoints: &[10.0 + 7.5 * PI, 20.0 + 15.0 * PI, 30.0 + 22.5 * PI],
                 frame: [-535, -335, 570, 370],
                 scale_bar: [-300, -105],
                 label_sides: [1.0, 1.0],
             },
             _ => unimplemented!("no plan for the {track}"),
         }
+    }
+
+    fn is_closed(&self) -> bool {
+        !self.checkpoints.is_empty()
     }
 
     fn length(&self) -> f64 {
@@ -107,7 +112,7 @@ impl Course {
 
     /// The centerline as SVG path data. A stroke 4 m wide is the road.
     pub fn road(&self) -> String {
-        let run_off = if self.is_closed { 0.0 } else { RUN_OFF };
+        let run_off = if self.is_closed() { 0.0 } else { RUN_OFF };
         let mut pose = follow(START, -run_off, 0.0);
         let mut path = format!("M{}", point(pose));
         let last = self.sections.len() - 1;
@@ -123,7 +128,7 @@ impl Course {
             };
             let _ = write!(path, "{command}{}", point(pose));
         }
-        if self.is_closed {
+        if self.is_closed() {
             path.push('Z');
         }
         path
@@ -137,18 +142,15 @@ impl Course {
             label_side,
         };
         let [at_start, at_finish] = self.label_sides;
-        if !self.is_closed {
+        if !self.is_closed() {
             return vec![
                 line("Start", 0.0, at_start),
                 line("Finish", self.length(), at_finish),
             ];
         }
-        // The checkpoints of the oval divide the lap into quarters.
-        let mut lines: Vec<Line> = (1..=3)
-            .map(|gate| {
-                let distance = self.length() * f64::from(gate) / 4.0;
-                line(&gate.to_string(), distance, at_start)
-            })
+        let gates = (1..).zip(self.checkpoints);
+        let mut lines: Vec<Line> = gates
+            .map(|(gate, &distance)| line(&i32::to_string(&gate), distance, at_start))
             .collect();
         lines.push(line("Start and finish", 0.0, at_finish));
         lines
@@ -245,28 +247,61 @@ mod tests {
         }
     }
 
+    /// Each line of a circuit crosses the road at a gate that the library documents.
+    #[test]
+    fn the_lines_of_the_circuits_are_their_gates() {
+        for (track, gates) in [(
+            Track::Oval,
+            [
+                ((0.0, 15.0), (0.0, 1.0)),
+                ((-25.0, 30.0), (-1.0, 0.0)),
+                ((-50.0, 15.0), (0.0, -1.0)),
+                ((-25.0, 0.0), (1.0, 0.0)),
+            ],
+        )] {
+            let lines = Course::of(track).lines();
+            let labels: Vec<_> = lines.iter().map(|line| line.label.as_str()).collect();
+            assert_eq!(labels, ["1", "2", "3", "Start and finish"]);
+            for (Line { label, pose, .. }, (center, forward)) in lines.iter().zip(gates) {
+                let apart = (pose.x - center.0).hypot(pose.y - center.1);
+                let (sin, cos) = pose.heading.sin_cos();
+                let turned = (cos - forward.0).hypot(sin - forward.1);
+                assert!(apart < 1e-9 && turned < 1e-9, "{track}, {label}: {pose:?}");
+            }
+        }
+    }
+
     /// Marks and type keep their size on the screen, so they need more of a small plan.
     #[test]
-    fn the_scale_of_the_oval_fits_between_its_labels() {
-        let course = Course::of(Track::Oval);
+    fn the_scale_of_a_circuit_fits_between_its_labels() {
+        for track in [Track::Oval] {
+            assert_scale_fits(&Course::of(track));
+        }
+    }
+
+    fn assert_scale_fits(course: &Course) {
         let [_, _, width, height] = course.frame.map(f64::from);
         let bar = f64::from(course.scale_bar[1]);
+        // The circle of the second checkpoint is below the road, on the line across it.
+        let gate = course.at(course.checkpoints[1]);
+        let down = gate.heading.cos().abs();
         // Pixels of a plan on a 320 px wide screen, beside the close-up on a 720 px wide
         // one, in the lowest single window, and in a tall one.
-        for (across, down) in [
+        for (window_width, window_height) in [
             (147.0, 216.0),
             (166.0, 216.0),
             (282.0, 118.0),
             (400.0, 240.0),
         ] {
-            let pixel = f64::max(width / across, height / down);
+            let pixel = f64::max(width / window_width, height / window_height);
             // The sizes from page.js, page.html and style.css, with the outline of the
             // text: the circle of the second checkpoint, `10 m` and `Start and finish`.
-            let circle = -300.0 + 20.0 + (15.0 + 9.0 + 0.65) * pixel;
+            let circle = -10.0 * gate.y + 20.0 * down + (15.0 * down + 9.0 + 0.65) * pixel;
             let text = [bar - (9.0 + 8.0) * pixel, bar - (9.0 - 8.0) * pixel];
             let start = -20.0 - (9.0 + 3.0 + 8.0) * pixel;
-            assert!(circle < text[0], "{across} px: {circle} {text:?}");
-            assert!(text[1] < bar && bar + pixel < start, "{across} px: {start}");
+            let case = format!("{window_width} px: {circle} {text:?} {start}");
+            assert!(circle < text[0], "{case}");
+            assert!(text[1] < bar && bar + pixel < start, "{case}");
         }
     }
 

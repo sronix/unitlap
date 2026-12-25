@@ -150,12 +150,12 @@ fn course(track: Track) -> String {
     let lines = course.lines().into_iter().map(|line| {
         let (sin, cos) = line.pose.heading.sin_cos();
         // To the left of the driving direction, on a plan where y points down.
-        let toward_label = [-sin, -cos].map(|part| (part * line.label_side).round() + 0.0);
+        let toward_label = [-sin, -cos].map(|part| thousandths(part * line.label_side));
         format!(
             r#"{{"label":"{}","at":{},"turned":{},"toward":{}}}"#,
             line.label,
             list([units(line.pose.x), units(-line.pose.y)]),
-            -line.pose.heading.to_degrees().round() + 0.0,
+            thousandths(-line.pose.heading.to_degrees()),
             list(toward_label),
         )
     });
@@ -166,6 +166,11 @@ fn course(track: Track) -> String {
         list(course.scale_bar),
         list(lines),
     )
+}
+
+/// Rounded, so that a direction along an axis is exactly that. Adding zero turns -0 into 0.
+fn thousandths(value: f64) -> f64 {
+    (value * 1000.0).round() / 1000.0 + 0.0
 }
 
 /// One drive. Times are whole milliseconds and lengths whole millimetres, except for
