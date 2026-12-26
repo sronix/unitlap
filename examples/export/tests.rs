@@ -2,6 +2,7 @@ use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::PathBuf;
+use std::process::Command as Process;
 
 use unitlap::{
     Command, Controller, DriveCommand, DriveRecording, Observation, Pose, PurePursuit, Recording,
@@ -721,7 +722,7 @@ impl Directory {
     fn new(name: &str) -> Self {
         let name = format!("unitlap export's {name} {}", std::process::id());
         let path = std::env::temp_dir().join(name);
-        fs::create_dir_all(&path).expect("a new directory");
+        fs::create_dir(&path).expect("a new directory");
         Self(path)
     }
 
@@ -742,7 +743,7 @@ impl Drop for Directory {
 fn two_files_become_one_document_without_their_names() {
     let files = Directory::new("pair");
     let (fixed, changing) = (record(Track::Oval, 4.0, 200), stop_and_go(Track::Oval, 0));
-    let a = files.save("--pace \"a\".log", &fixed.to_log());
+    let a = files.save("--pace ü's a.log", &fixed.to_log());
     let b = files.save("-b.log", &changing.to_log());
     let (result, text) = call(&[&a, &b]);
     assert_eq!(result, Ok(()));
@@ -779,10 +780,11 @@ fn unusable_input_writes_nothing() {
     unknown[8] = 7;
     let unknown = files.save("unknown.log", &unknown);
     let directory = files.0.to_str().expect("a readable path").to_owned();
+    let missing = files.0.join("missing.log");
+    let missing = missing.to_str().expect("a readable path").to_owned();
     for (a, b, expected) in [
-        // Two arguments are files even if they look like options.
-        ("--pace", good.as_str(), "cannot use \"--pace\" as run A: "),
-        (&good, "--help", "cannot use \"--help\" as run B: "),
+        (&missing, &good, "missing.log\" as run A: "),
+        (&good, &missing, "missing.log\" as run B: "),
         (&good, &directory, "as run B: "),
         (&cut, &good, "as run A: the log is incomplete"),
         (&good, &large, "as run B: too large for a log"),
@@ -797,6 +799,60 @@ fn unusable_input_writes_nothing() {
         let (status, message) = result.expect_err(expected);
         assert_eq!((status, text.as_str()), (FAILURE, ""), "{message}");
         assert!(message.contains(expected), "{message}");
+    }
+}
+
+/// Set only for the process that a test starts in a directory of its own. It says whether
+/// that directory has files with the names of options.
+const HAS_FILES: &str = "UNITLAP_EXPORT_TEST_HAS_FILES";
+
+/// Two arguments are files even if they look like options. Such names are relative, so this
+/// runs itself again where it knows what they lead to. The directory from which the tests
+/// were started may have files with these names.
+#[test]
+fn two_arguments_are_files_even_if_they_look_like_options() {
+    if let Some(has_files) = std::env::var_os(HAS_FILES) {
+        return assert_options_are_files(has_files == "true");
+    }
+    let this_test = "tests::two_arguments_are_files_even_if_they_look_like_options";
+    let files = Directory::new("options");
+    let log = record(Track::LeftCorner, 2.0, 160).to_log();
+    files.save("good.log", &log);
+    for has_files in [false, true] {
+        if has_files {
+            files.save("--help", &log);
+            files.save("--pace", &stop_and_go(Track::LeftCorner, 0).to_log());
+        }
+        let output = Process::new(std::env::current_exe().expect("a path to the tests"))
+            .args(["--exact", this_test])
+            .env(HAS_FILES, has_files.to_string())
+            .current_dir(&files.0)
+            .output()
+            .expect("the tests start again");
+        assert!(output.status.success(), "{has_files}: {output:?}");
+        // Under another name the test would not have run, which is no failure either.
+        let text = String::from_utf8_lossy(&output.stdout);
+        assert!(text.contains("1 passed"), "{has_files}: {text}");
+    }
+}
+
+fn assert_options_are_files(has_files: bool) {
+    if has_files {
+        let (result, text) = call(&["--help", "--pace"]);
+        assert_eq!(result, Ok(()));
+        let json = Json::document(&text);
+        assert_eq!(json.at("runs.0.log_version").number(), 1.0);
+        assert_eq!(json.at("runs.1.log_version").number(), 5.0);
+        return;
+    }
+    for (args, expected) in [
+        (["--pace", "good.log"], "cannot use \"--pace\" as run A: "),
+        (["good.log", "--help"], "cannot use \"--help\" as run B: "),
+    ] {
+        let (result, text) = call(&args);
+        let (status, message) = result.expect_err(expected);
+        assert_eq!((status, text.as_str()), (FAILURE, ""), "{message}");
+        assert!(message.starts_with(expected), "{message}");
     }
 }
 
