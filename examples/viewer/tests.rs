@@ -4,6 +4,7 @@ use unitlap::{Controller, DriveCommand, DriveRecording, Outcome, Recording, Samp
 
 use super::*;
 use crate::data::{self, clearance};
+use crate::drives::{MAX_LOG_BYTES, read_log};
 
 mod regressions;
 

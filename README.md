@@ -880,6 +880,51 @@ same. If the recorded result is not exactly that of the comparison, or if a requ
 number, the error names the track, the controller and the delay, and no page is written. The tests
 fix the results of the example, so some of them fail after such a change.
 
+## Export two drives for another program
+
+`examples/export` turns two saved drives into one JSON document, for a program that draws them its
+own way and does not use UnitLap. It has the road, the gates, every state at 1 ms and every request
+at 10 ms, in metres and with every digit.
+
+You need two logs from the same track. To make a pair, save this as `examples/pair.rs`:
+
+```rust,no_run
+use std::fs::File;
+use std::io::Write;
+
+use unitlap::{PurePursuit, Track};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    for (name, delay_ms) in [("a.log", 150), ("b.log", 160)] {
+        let drive = Track::Chicane.record(&mut PurePursuit::new(4.0)?, delay_ms)?;
+        // Fails if the file already exists, so nothing is overwritten.
+        File::create_new(name)?.write_all(&drive.to_log())?;
+    }
+    Ok(())
+}
+```
+
+```sh
+cargo run --locked --example pair
+cargo run --locked --example export -- a.log b.log > replay.json
+```
+
+These are the two drives on the [chicane](#take-on-the-chicane) from above, a finish at 12.815 s and
+an exit at 8.772 s. The file has about 2.7 MB. Logs of both kinds work in any combination, with
+different delays and speeds.
+
+- **Results:** use the recorded times, clearances and nearest points in the document. The road in it is
+  sampled for drawing, and measuring on it gives slightly different numbers.
+- **Derived data:** the document can be made from the logs again, so keep the logs. Another build or
+  platform may print other last digits or reject a log, as with every
+  [replay](#record-and-replay-a-drive).
+- **Errors:** there have to be exactly two files, whatever their names look like. If one cannot be used,
+  the reason goes to standard error, nothing goes to standard output and the exit status is not 0. The
+  shell has emptied the output file by then.
+
+[The format](docs/export-format.md) explains every field, its unit and its time. It has a version of its
+own and is not part of the library's interface.
+
 ## The experiment
 
 `cargo run --locked` prints this experiment, which uses the left corner only.
@@ -970,6 +1015,10 @@ The tests of `examples/viewer` compare every number in the page with the recordi
 report with `compare_drives` in all 105 cases. The lookups and the playback in its `model.js` and
 the words and times in its `report.js` have their own tests, which run in Node.js. No check opens
 the page in a browser, so look at it yourself after changing its layout or controls.
+
+The tests of `examples/export` read the JSON back and compare it with the recordings bit by bit. They
+check the road and the gates against the courses above and against the nearest points that the library
+reports. `examples/shared` has what the export and the viewer have in common.
 
 `docs/corner-replay.svg` is printed by `examples/render_replay.rs`. Changes to that
 example, the pure pursuit controller or the simulator can make the image out of

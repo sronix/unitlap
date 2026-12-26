@@ -1,34 +1,20 @@
 //! What the page draws of each track: the road, its lines and the frame of the plan.
-//!
-//! The library does not publish its geometry, so the course is described here again,
-//! by the sections that the README gives. The tests check it against the public
-//! centerline and against recorded drives.
 
-use std::f64::consts::PI;
 use std::fmt::Write;
 
 use unitlap::{Pose, Track};
 
+use crate::course::{Course, START, follow};
+
 /// The plan has ten units to the metre and y points down.
 pub const UNITS_PER_METRE: f64 = 10.0;
 
-const START: Pose = Pose {
-    x: -25.0,
-    y: 0.0,
-    heading: 0.0,
-};
 /// How far the drawn road goes on before the start and after the finish of an open
 /// track.
 const RUN_OFF: f64 = 3.0;
-/// Angle of both arcs of the chicane, the arctangent of 3/4.
-const BEND: f64 = 0.643_501_108_793_284_4;
 
-pub struct Course {
-    /// Length in metres and curvature in 1/m of every section from start to finish.
-    sections: &'static [(f64, f64)],
-    /// Distances from the start to the checkpoints. A course that has them ends where it
-    /// starts.
-    checkpoints: &'static [f64],
+pub struct Plan {
+    course: Course,
     /// Left, top, width and height of the plan in its own units.
     pub frame: [i32; 4],
     /// Left end of the 10 m scale bar.
@@ -43,103 +29,36 @@ pub struct Line {
     pub label: String,
     /// Center of the line and driving direction there.
     pub pose: Pose,
-    /// Side of the label, as in [`Course::label_sides`].
+    /// Side of the label, as in [`Plan::label_sides`].
     pub label_side: f64,
 }
 
-impl Course {
+impl Plan {
     pub fn of(track: Track) -> Self {
-        match track {
-            Track::LeftCorner => Self {
-                sections: &[(25.0, 0.0), (7.5 * PI, 1.0 / 15.0), (35.0, 0.0)],
-                checkpoints: &[],
-                frame: [-290, -545, 475, 580],
-                scale_bar: [-280, -500],
-                label_sides: [1.0, 1.0],
-            },
-            Track::RightCorner => Self {
-                sections: &[(25.0, 0.0), (6.5 * PI, -1.0 / 13.0), (35.0, 0.0)],
-                checkpoints: &[],
-                frame: [-290, -35, 475, 580],
-                scale_bar: [-280, 510],
-                label_sides: [-1.0, -1.0],
-            },
-            Track::SBend => Self {
-                sections: &[
-                    (25.0, 0.0),
-                    (3.75 * PI, 1.0 / 15.0),
-                    (3.75 * PI, -1.0 / 15.0),
-                    (35.0, 0.0),
-                ],
-                checkpoints: &[],
-                frame: [-290, -125, 895, 160],
-                scale_bar: [-280, -85],
-                label_sides: [1.0, -1.0],
-            },
-            Track::Oval => Self {
-                sections: &[
-                    (10.0, 0.0),
-                    (15.0 * PI, 1.0 / 15.0),
-                    (20.0, 0.0),
-                    (15.0 * PI, 1.0 / 15.0),
-                    (10.0, 0.0),
-                ],
-                checkpoints: &[10.0 + 7.5 * PI, 20.0 + 15.0 * PI, 30.0 + 22.5 * PI],
-                frame: [-535, -335, 570, 370],
-                scale_bar: [-300, -105],
-                label_sides: [1.0, 1.0],
-            },
-            Track::Chicane => Self {
-                sections: &[
-                    (10.0, 0.0),
-                    (10.0 * PI, 1.0 / 20.0),
-                    (6.5 * PI, 1.0 / 13.0),
-                    (4.0, 0.0),
-                    (15.0 * BEND, 1.0 / 15.0),
-                    (15.0 * BEND, -1.0 / 15.0),
-                    (4.0, 0.0),
-                    (13.5 * PI, 1.0 / 13.5),
-                    (9.0, 0.0),
-                ],
-                checkpoints: &[
-                    10.0 + 10.0 * PI,
-                    14.0 + 16.5 * PI + 15.0 * BEND,
-                    18.0 + 23.25 * PI + 30.0 * BEND,
-                ],
-                frame: [-510, -365, 595, 400],
-                scale_bar: [-300, -116],
-                label_sides: [1.0, 1.0],
-            },
+        let (frame, scale_bar, label_sides) = match track {
+            Track::LeftCorner => ([-290, -545, 475, 580], [-280, -500], [1.0, 1.0]),
+            Track::RightCorner => ([-290, -35, 475, 580], [-280, 510], [-1.0, -1.0]),
+            Track::SBend => ([-290, -125, 895, 160], [-280, -85], [1.0, -1.0]),
+            Track::Oval => ([-535, -335, 570, 370], [-300, -105], [1.0, 1.0]),
+            Track::Chicane => ([-510, -365, 595, 400], [-300, -116], [1.0, 1.0]),
             _ => unimplemented!("no plan for the {track}"),
+        };
+        Self {
+            course: Course::of(track),
+            frame,
+            scale_bar,
+            label_sides,
         }
-    }
-
-    fn is_closed(&self) -> bool {
-        !self.checkpoints.is_empty()
-    }
-
-    fn length(&self) -> f64 {
-        self.sections.iter().map(|(length, _)| length).sum()
-    }
-
-    /// The centerline `distance` metres after the start.
-    fn at(&self, distance: f64) -> Pose {
-        let mut pose = START;
-        let mut left = distance;
-        for &(length, curvature) in self.sections {
-            pose = follow(pose, left.min(length), curvature);
-            left = (left - length).max(0.0);
-        }
-        pose
     }
 
     /// The centerline as SVG path data. A stroke 4 m wide is the road.
     pub fn road(&self) -> String {
-        let run_off = if self.is_closed() { 0.0 } else { RUN_OFF };
+        let (is_closed, sections) = (self.course.is_closed(), self.course.sections);
+        let run_off = if is_closed { 0.0 } else { RUN_OFF };
         let mut pose = follow(START, -run_off, 0.0);
         let mut path = format!("M{}", point(pose));
-        let last = self.sections.len() - 1;
-        for (index, &(length, curvature)) in self.sections.iter().enumerate() {
+        let last = sections.len() - 1;
+        for (index, &(length, curvature)) in sections.iter().enumerate() {
             let before = if index == 0 { run_off } else { 0.0 };
             let after = if index == last { run_off } else { 0.0 };
             pose = follow(pose, before + length + after, curvature);
@@ -151,7 +70,7 @@ impl Course {
             };
             let _ = write!(path, "{command}{}", point(pose));
         }
-        if self.is_closed() {
+        if is_closed {
             path.push('Z');
         }
         path
@@ -161,40 +80,22 @@ impl Course {
     pub fn lines(&self) -> Vec<Line> {
         let line = |label: &str, distance, label_side| Line {
             label: label.to_owned(),
-            pose: self.at(distance),
+            pose: self.course.at(distance),
             label_side,
         };
         let [at_start, at_finish] = self.label_sides;
-        if !self.is_closed() {
+        if !self.course.is_closed() {
             return vec![
                 line("Start", 0.0, at_start),
-                line("Finish", self.length(), at_finish),
+                line("Finish", self.course.length(), at_finish),
             ];
         }
-        let gates = (1..).zip(self.checkpoints);
+        let gates = (1..).zip(self.course.checkpoints);
         let mut lines: Vec<Line> = gates
             .map(|(gate, &distance)| line(&i32::to_string(&gate), distance, at_start))
             .collect();
         lines.push(line("Start and finish", 0.0, at_finish));
         lines
-    }
-}
-
-/// Moves `length` metres along an arc.
-fn follow(pose: Pose, length: f64, curvature: f64) -> Pose {
-    let heading = pose.heading + length * curvature;
-    let (dx, dy) = if curvature == 0.0 {
-        (length * heading.cos(), length * heading.sin())
-    } else {
-        (
-            (heading.sin() - pose.heading.sin()) / curvature,
-            (pose.heading.cos() - heading.cos()) / curvature,
-        )
-    };
-    Pose {
-        x: pose.x + dx,
-        y: pose.y + dy,
-        heading,
     }
 }
 
@@ -214,25 +115,8 @@ mod tests {
     use unitlap::{Outcome, PurePursuit};
 
     #[test]
-    fn the_outline_is_the_public_centerline() {
-        for &track in Track::ALL {
-            let course = Course::of(track);
-            for step in 0..=400 {
-                let pose = course.at(course.length() * f64::from(step) / 400.0);
-                let (x, y) = track.observation(pose, 11.0).target(0.0);
-                let distance = (pose.x - x).hypot(pose.y - y);
-                assert!(distance < 1e-9, "{track}, step {step}: {pose:?}");
-                // A little farther on, the road goes the way this points.
-                let (x, y) = track.observation(pose, 11.0).target(0.01);
-                let ahead = (x - pose.x) * pose.heading.cos() + (y - pose.y) * pose.heading.sin();
-                assert!((ahead - 0.01).abs() < 1e-6, "{track}, step {step}");
-            }
-        }
-    }
-
-    #[test]
     fn the_roads_are_drawn_from_these_paths() {
-        let roads: Vec<String> = Track::ALL.iter().map(|&t| Course::of(t).road()).collect();
+        let roads: Vec<String> = Track::ALL.iter().map(|&t| Plan::of(t).road()).collect();
         assert_eq!(
             roads,
             [
@@ -260,7 +144,7 @@ mod tests {
             let mut times = drive.checkpoint_times_ms().to_vec();
             times.push(finish);
 
-            let lines = Course::of(track).lines();
+            let lines = Plan::of(track).lines();
             let timed = &lines[lines.len() - times.len()..];
             for (line, time) in timed.iter().zip(times) {
                 let past = |time_ms: usize| {
@@ -296,7 +180,7 @@ mod tests {
                 ],
             ),
         ] {
-            let lines = Course::of(track).lines();
+            let lines = Plan::of(track).lines();
             let labels: Vec<_> = lines.iter().map(|line| line.label.as_str()).collect();
             assert_eq!(labels, ["1", "2", "3", "Start and finish"]);
             for (Line { label, pose, .. }, (center, forward)) in lines.iter().zip(gates) {
@@ -312,15 +196,15 @@ mod tests {
     #[test]
     fn the_scale_of_a_circuit_fits_between_its_labels() {
         for track in [Track::Oval, Track::Chicane] {
-            assert_scale_fits(&Course::of(track));
+            assert_scale_fits(&Plan::of(track));
         }
     }
 
-    fn assert_scale_fits(course: &Course) {
-        let [_, _, width, height] = course.frame.map(f64::from);
-        let bar = f64::from(course.scale_bar[1]);
+    fn assert_scale_fits(plan: &Plan) {
+        let [_, _, width, height] = plan.frame.map(f64::from);
+        let bar = f64::from(plan.scale_bar[1]);
         // The circle of the second checkpoint is below the road, on the line across it.
-        let gate = course.at(course.checkpoints[1]);
+        let gate = plan.course.at(plan.course.checkpoints[1]);
         let down = gate.heading.cos().abs();
         // Pixels of a plan on a 320 px wide screen, beside the close-up on a 720 px wide
         // one, in the lowest single window, and in a tall one.
@@ -345,7 +229,7 @@ mod tests {
     #[test]
     fn every_drive_stays_inside_the_frame() {
         for &track in Track::ALL {
-            let [left, top, width, height] = Course::of(track).frame.map(f64::from);
+            let [left, top, width, height] = Plan::of(track).frame.map(f64::from);
             for delay_ms in (0..=200).step_by(10) {
                 for lookahead in [2.0, 4.0] {
                     let mut controller = PurePursuit::new(lookahead).expect("valid lookahead");

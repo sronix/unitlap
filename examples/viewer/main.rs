@@ -7,21 +7,22 @@
 //! `examples/compare_drives.rs`. Everything it shows is measured here, and its scripts only
 //! look it up.
 
+#[path = "../shared/course.rs"]
 mod course;
 mod data;
+#[path = "../shared/drives.rs"]
+mod drives;
+mod plan;
 mod regressions;
 
 use std::ffi::OsString;
-use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, Write};
 use std::process::ExitCode;
 
-use unitlap::{
-    CONTROL_PERIOD_MS, DriveReplayError, MAX_DELAY_MS, PurePursuit, ReplayError, Track, replay,
-    replay_drive,
-};
+use unitlap::{CONTROL_PERIOD_MS, MAX_DELAY_MS, PurePursuit, Track};
 
-use data::{Comparison, Drive};
+use data::Comparison;
+use drives::Drive;
 
 const USAGE: &str = "\
 Usage: cargo run --locked --example viewer > viewer.html
@@ -32,9 +33,6 @@ Usage: cargo run --locked --example viewer > viewer.html
 /// The drives that the page opens with.
 const FIRST_TRACK: Track = Track::LeftCorner;
 const FIRST_DELAY_MS: usize = 160;
-
-/// The size of the longest log of either kind, which `DriveRecording::to_log` documents.
-const MAX_LOG_BYTES: u64 = 24_016;
 
 const FAILURE: u8 = 1;
 const USAGE_ERROR: u8 = 2;
@@ -146,49 +144,12 @@ fn paced() -> Result<Comparison, String> {
 
 /// The drives in two log files.
 fn saved(a: &OsString, b: &OsString) -> Result<Comparison, String> {
-    let read = |name: &str, path: &OsString| {
-        let file = File::open(path).map_err(|error| error.to_string());
-        file.and_then(read_log)
-            .map_err(|error| format!("cannot use {path:?} as {name}: {error}"))
-    };
-    pair([read("run A", a)?, read("run B", b)?])
-}
-
-/// Reads no more than one byte past the longest log, however much there is.
-fn read_log(source: impl Read) -> Result<Drive, String> {
-    let mut log = Vec::new();
-    let mut source = source.take(MAX_LOG_BYTES + 1);
-    source
-        .read_to_end(&mut log)
-        .map_err(|error| error.to_string())?;
-    if log.len() as u64 > MAX_LOG_BYTES {
-        return Err(format!(
-            "too large for a log, which has at most {MAX_LOG_BYTES} bytes"
-        ));
-    }
-    let version = match replay(&log) {
-        Ok(recording) => return Ok(Drive::Constant(recording)),
-        Err(ReplayError::UnsupportedVersion { version }) => version,
-        Err(error) => return Err(error.to_string()),
-    };
-    replay_drive(&log)
-        .map(Drive::Paced)
-        .map_err(|error| match error {
-            DriveReplayError::UnsupportedVersion { .. } => {
-                format!("unsupported log version {version}: expected 1, 2, 3, 4, 5 or 6")
-            }
-            error => error.to_string(),
-        })
+    pair(drives::open([a, b])?)
 }
 
 /// Two drives that belong together. Their page has nothing to select.
 fn pair(drives: [Drive; 2]) -> Result<Comparison, String> {
-    let [track, other] = [drives[0].track(), drives[1].track()];
-    if track != other {
-        return Err(format!(
-            "the logs are from different tracks: run A is on the {track} and run B on the {other}"
-        ));
-    }
+    let track = drives::common_track(&drives)?;
     Ok(Comparison {
         runs: [["Run A", "A", ""], ["Run B", "B", ""]].map(|label| label.map(String::from)),
         baselines: Vec::new(),

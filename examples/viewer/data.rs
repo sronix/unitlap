@@ -5,64 +5,16 @@
 
 use std::fmt::Display;
 
-use unitlap::{CONTROL_PERIOD_MS, Control, DriveRecording, Recording, Run, Sample, Track};
+use unitlap::{CONTROL_PERIOD_MS, Track};
 
-use crate::course::{Course, units};
+use crate::drives::Drive;
+use crate::plan::{Plan, units};
 use crate::regressions::Report;
 
 /// Highest speed of the vehicle in m/s, which `Track::drive` documents.
 const TOP_SPEED: f64 = 20.0;
 
-/// A drive at constant speed or one that can change it.
-pub enum Drive {
-    Constant(Recording),
-    Paced(DriveRecording),
-}
-
 impl Drive {
-    pub fn track(&self) -> Track {
-        match self {
-            Self::Constant(recording) => recording.track(),
-            Self::Paced(recording) => recording.track(),
-        }
-    }
-
-    pub fn run(&self) -> Run {
-        match self {
-            Self::Constant(recording) => recording.run(),
-            Self::Paced(recording) => recording.run(),
-        }
-    }
-
-    pub fn samples(&self) -> &[Sample] {
-        match self {
-            Self::Constant(recording) => recording.samples(),
-            Self::Paced(recording) => recording.samples(),
-        }
-    }
-
-    pub fn controls(&self) -> &[Control] {
-        match self {
-            Self::Constant(recording) => recording.controls(),
-            Self::Paced(recording) => recording.controls(),
-        }
-    }
-
-    pub fn checkpoint_times_ms(&self) -> &[usize] {
-        match self {
-            Self::Constant(recording) => recording.checkpoint_times_ms(),
-            Self::Paced(recording) => recording.checkpoint_times_ms(),
-        }
-    }
-
-    /// The speed in m/s at every sample.
-    pub fn speeds(&self) -> Vec<f64> {
-        match self {
-            Self::Constant(recording) => vec![recording.speed(); recording.samples().len()],
-            Self::Paced(recording) => recording.speeds().to_vec(),
-        }
-    }
-
     /// The actual acceleration in m/s² over the millisecond that begins at each sample
     /// but the last.
     ///
@@ -132,7 +84,7 @@ impl Comparison {
         let tracks = self.tracks.iter().map(|(track, pairs)| {
             let drive = |recording| drive(recording, is_paced);
             let pairs = pairs.iter().map(|pair| list(pair.iter().map(drive)));
-            format!("{{{},\"pairs\":{}}}", course(*track), list(pairs))
+            format!("{{{},\"pairs\":{}}}", plan(*track), list(pairs))
         });
         let report = self.report.as_ref().map_or(String::new(), Report::to_json);
         format!(
@@ -145,9 +97,9 @@ impl Comparison {
     }
 }
 
-fn course(track: Track) -> String {
-    let course = Course::of(track);
-    let lines = course.lines().into_iter().map(|line| {
+fn plan(track: Track) -> String {
+    let plan = Plan::of(track);
+    let lines = plan.lines().into_iter().map(|line| {
         let (sin, cos) = line.pose.heading.sin_cos();
         // To the left of the driving direction, on a plan where y points down.
         let toward_label = [-sin, -cos].map(|part| thousandths(part * line.label_side));
@@ -161,9 +113,9 @@ fn course(track: Track) -> String {
     });
     format!(
         r#""name":"{track}","road":"{}","frame":{},"bar":{},"lines":{}"#,
-        course.road(),
-        list(course.frame),
-        list(course.scale_bar),
+        plan.road(),
+        list(plan.frame),
+        list(plan.scale_bar),
         list(lines),
     )
 }
