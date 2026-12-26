@@ -4,7 +4,8 @@ use std::fmt::Display;
 
 use unitlap::{DriveCommand, Observation, Outcome, Pair, Run, Track};
 
-use crate::data::{Comparison, Drive, clearance, list, text};
+use crate::data::{Comparison, clearance, list, text};
+use crate::drives::Drive;
 
 /// The controllers of `examples/compare_drives.rs`, taken from the example itself.
 #[expect(dead_code, reason = "the example also prints its results")]
