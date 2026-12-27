@@ -32,7 +32,7 @@ def document(closed=False, runs=None):
             "sample_period_ms": 1,
             "control_period_ms": 10,
             "track": {
-                "name": "test",
+                "name": "oval" if closed else "left corner",
                 "closed": closed,
                 "length": length,
                 "road_width": 4.0,
@@ -70,6 +70,11 @@ def run(closed, outcome, elapsed_ms, speed, checkpoints=None, kind="fixed_speed"
     if checkpoints is None:
         checkpoints = [250, 500, 750] if closed and outcome == "finish" else []
     places = [_place(closed, speed * ms / 1000) for ms in range(elapsed_ms + 1)]
+    ticks = math.ceil(elapsed_ms / 10)
+    requested = [0.02 if tick % 40 < 20 else -0.01 for tick in range(ticks)]
+    clearance = [1.1] * (elapsed_ms + 1)
+    if outcome == "exit":
+        clearance[-1] = -0.0004
     return {
         "log_version": 1,
         "type": kind,
@@ -77,10 +82,19 @@ def run(closed, outcome, elapsed_ms, speed, checkpoints=None, kind="fixed_speed"
         "outcome": outcome,
         "elapsed_ms": elapsed_ms,
         "checkpoints": [{"number": i, "time_ms": ms} for i, ms in enumerate(checkpoints, 1)],
+        "min_clearance": {"value": min(clearance), "time_ms": clearance.index(min(clearance))},
         "samples": {
             "x": [place[0] for place in places],
             "y": [place[1] for place in places],
             "heading": [place[2] for place in places],
+            "speed": [speed] * (elapsed_ms + 1),
+            "clearance": clearance,
+        },
+        "controls": {
+            "requested_curvature": requested,
+            # The delay of 100 ms is 10 ticks.
+            "applied_curvature": ([0.0] * 10 + requested)[:ticks],
+            "requested_acceleration": None if kind == "fixed_speed" else [0.0] * ticks,
         },
     }
 

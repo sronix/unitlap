@@ -926,7 +926,9 @@ different delays and speeds.
 own and is not part of the library's interface.
 
 [`tools/blender`](tools/blender/README.md) turns the file into two animated 3D scenes and, if you want, a
-side-by-side video. It is optional and needs Blender's Python package. CI does not run it.
+side-by-side video. It is optional and needs Blender's Python package. From the images,
+[a second step](tools/blender/README.md#make-a-broadcast) makes a broadcast with names, live speeds,
+splits, the steering delay and the results. CI runs neither.
 
 ## The experiment
 

@@ -4,6 +4,7 @@
 checked, and unknown ones are ignored. Nothing here needs Blender.
 """
 
+import hashlib
 import json
 import math
 from typing import NamedTuple
@@ -92,6 +93,8 @@ class Replay(NamedTuple):
     road: Road
     disk_radius: float
     runs: list[Run]
+    # Of the bytes that the document was read from, to tell it from every other one.
+    sha256: str
 
     @property
     def last_frame(self):
@@ -108,8 +111,8 @@ def read(path):
         return parse(file.read())
 
 
-def parse(data):
-    """Checks a document, given as bytes, and returns what is needed to draw it."""
+def decode(data):
+    """The fields of a document, given as bytes. Their values are not checked yet."""
     try:
         # Takes the NaN and Infinity that Python would accept as the errors they are.
         document = json.loads(data, parse_constant=_not_json)
@@ -117,7 +120,12 @@ def parse(data):
         raise BadReplay("not a UnitLap export: nested too deeply") from None
     except ValueError as error:
         raise BadReplay(f"not valid JSON: {error}") from None
-    root = _Field(document, "document")
+    return _Field(document, "document")
+
+
+def parse(data):
+    """Checks a document, given as bytes, and returns what is needed to draw it."""
+    root = decode(data)
     if root["schema"].value != "unitlap-export":
         root["schema"].fail('is not "unitlap-export"')
     root["schema_version"].must_be(1)
@@ -131,7 +139,8 @@ def parse(data):
     runs = root["runs"].items()
     if len(runs) != 2:
         root["runs"].fail(f"has {len(runs)} drives and not 2")
-    return Replay(road, radius.number(), [_run(run, checkpoints) for run in runs])
+    drives = [_run(run, checkpoints) for run in runs]
+    return Replay(road, radius.number(), drives, hashlib.sha256(data).hexdigest())
 
 
 def _not_json(name):
