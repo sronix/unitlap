@@ -109,14 +109,16 @@ The last argument is a directory that must not exist yet, not even as a link. No
   `--steering 1 5680`. See [below](#the-steering-replay) for which ones can be shown.
 - **`--unverified-frames`** accepts frames without a `frames.json`. See [below](#the-frames-have-to-fit).
 
-The example takes about 35 s on an M4 Max and becomes 36 s of film with 31 MB. The frames are read one pair at
+The example takes about 40 s on an M4 Max and becomes 36 s of film with 31 MB. The frames are read one pair at
 a time, so a longer drive does not need more memory.
 
 If something goes wrong, the reason goes to standard error and the exit status is not 0. Unusable inputs,
-options and frames are found before the directory is made. Only damage within an image that no `frames.json`
-covers shows later. If a later step fails, the message says that the
-output is incomplete. The movie is called `incomplete.mp4` until ffmpeg has finished it and all of it has been
-read back, so a `broadcast.mp4` is always a whole one.
+options and frames, also damaged ones, are found before the directory is made. If a later step fails, the
+message says that the output is incomplete. The movie is called `incomplete.mp4` until ffmpeg has finished it
+and all of it has been read back. Only then does it become `broadcast.mp4`. If somebody else has put a file
+with that name there in the meantime, that file stays, the script fails and the movie is `incomplete.mp4`.
+This takes a file system with hard links, like APFS. On others, like exFAT, the script stops before it draws
+anything.
 
 ### What it shows
 
@@ -158,7 +160,8 @@ At the same time drive 1 comes first. If there is no such request, the film has 
 
 The delay and the [limits](../../docs/export-format.md#limits-and-delay) are two things. If the limits take
 something off the request, the replay says so and shows both values. Requests beyond 0.25 1/m are drawn at the
-border of the plot, with their real value beside it. The replay does not say that a request caused the result.
+border of the plot, and the plan draws their line at 0.25 1/m and says so. The real value is beside them. The
+replay does not say that a request caused the result.
 
 ### The frames have to fit
 

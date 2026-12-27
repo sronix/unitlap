@@ -194,6 +194,38 @@ class Film(unittest.TestCase):
         self.assertEqual(self.film(), 5)
         self.assertEqual(self.files(), ["a.png", broadcast.MOVIE])
 
+    def test_a_movie_that_somebody_else_made_stays(self):
+        path = self.directory / broadcast.MOVIE
+
+        def late(make):
+            def pictures():
+                yield Picture(), 2, None
+                make()
+                yield Picture(), 3, None
+
+            with self.assertRaisesRegex(FileExistsError, "broadcast.mp4 has appeared"):
+                self.film(pictures=pictures())
+            # What was made is still there under the other name.
+            self.assertEqual((self.directory / broadcast.PARTIAL).read_bytes(), b"movie")
+
+        late(lambda: path.write_bytes(b"mine"))
+        self.assertEqual(path.read_bytes(), b"mine")
+        for entry in self.directory.iterdir():
+            entry.unlink()
+        late(lambda: path.symlink_to(self.directory / "absent"))
+        self.assertTrue(path.is_symlink())
+        self.assertFalse((self.directory / "absent").exists())
+
+    def test_without_links_it_stops_before_the_work(self):
+        with (
+            mock.patch.object(os, "link", side_effect=OSError(45, "Operation not supported")),
+            mock.patch.object(broadcast, "Encoder") as encoder,
+            self.assertRaisesRegex(RuntimeError, "no hard links"),
+        ):
+            self.film()
+        encoder.assert_not_called()
+        self.assertEqual(self.files(), [])
+
     def test_no_failure_leaves_a_movie_with_the_final_name(self):
         for options, expected in (
             ({"status": 3}, "status 3: a reason"),

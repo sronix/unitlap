@@ -238,6 +238,7 @@ def _decoded(data, label):
 
 def film(show, frames, ffmpeg, directory):
     """Writes the movie and the stills into an empty directory. Returns the movie's length."""
+    _check_links(directory)
     count = 0
     with Encoder(ffmpeg, directory) as encoder:
         for image, hold, still in show.pictures(frames):
@@ -249,8 +250,24 @@ def film(show, frames, ffmpeg, directory):
                 encoder.write(data)
             count += hold
     check_movie(ffmpeg, directory, count)
-    os.rename(directory / PARTIAL, directory / MOVIE)
+    sequence.publish(directory / PARTIAL, directory / MOVIE)
     return count
+
+
+def _check_links(directory):
+    """Finds out before the work whether the movie can get its name without replacing a file."""
+    one, other = directory / "links.part", directory / "links"
+    one.touch(exist_ok=False)
+    try:
+        os.link(one, other)
+    except OSError as error:
+        raise RuntimeError(
+            f"the file system of the output has no hard links ({error.strerror}), which the movie "
+            "needs to get its name safely. Use a directory on another one, like APFS"
+        ) from None
+    finally:
+        one.unlink()
+    other.unlink()
 
 
 class Encoder:

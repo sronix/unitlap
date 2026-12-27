@@ -1,9 +1,11 @@
 import json
+import os
 import struct
 import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from unittest import mock
 
 import replay
 import sequence
@@ -23,6 +25,18 @@ def png(shade, size=(960, 1080)):
         + chunk(b"IDAT", zlib.compress(rows, 1))
         + chunk(b"IEND", b"")
     )
+
+
+def no_links(active=True):
+    """What a file system like exFAT does, which says so only if the name is free."""
+    link = os.link
+
+    def refuse(source, target):
+        if active and not os.path.lexists(target):
+            raise OSError(45, "Operation not supported")
+        link(source, target)
+
+    return mock.patch.object(os, "link", refuse)
 
 
 class Frames(unittest.TestCase):
@@ -141,6 +155,32 @@ class Frames(unittest.TestCase):
         self.path(0, 1).write_bytes(png(1)[:-13] + b"\0" + png(1)[-12:])
         with self.assertRaisesRegex(sequence.BadSequence, "damaged"):
             frames.read(0, 1)
+
+    def test_a_manifest_that_somebody_else_made_stays(self):
+        path = self.directory / sequence.MANIFEST
+        for links in (True, False):
+            path.unlink()
+            path.write_bytes(b"mine")
+            (self.directory / f"{sequence.MANIFEST}.part").unlink(missing_ok=True)
+            with no_links(not links), self.assertRaises(FileExistsError):
+                sequence.write_manifest(self.directory, self.replay.sha256, self.digests)
+            self.assertEqual(path.read_bytes(), b"mine")
+
+    def test_a_link_that_leads_nowhere_is_not_replaced_either(self):
+        path, absent = self.directory / sequence.MANIFEST, self.directory / "absent"
+        path.unlink()
+        path.symlink_to(absent)
+        with self.assertRaisesRegex(FileExistsError, "frames.json has appeared"):
+            sequence.write_manifest(self.directory, self.replay.sha256, self.digests)
+        self.assertTrue(path.is_symlink())
+        self.assertFalse(absent.exists())
+
+    def test_a_file_system_without_links_gets_a_manifest(self):
+        (self.directory / sequence.MANIFEST).unlink()
+        with no_links():
+            sequence.write_manifest(self.directory, self.replay.sha256, self.digests)
+        self.assertTrue(self.read_all().is_verified)
+        self.assertFalse((self.directory / f"{sequence.MANIFEST}.part").exists())
 
     def test_a_bad_manifest_is_never_ignored(self):
         path = self.directory / sequence.MANIFEST

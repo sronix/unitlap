@@ -7,6 +7,7 @@ The manifest has no paths. The names of the frames follow from their place in it
 cannot lead anywhere else. It finds mix-ups and edits. It does not prove who made a file.
 """
 
+import contextlib
 import hashlib
 import json
 import os
@@ -72,6 +73,20 @@ def check_content(data, label):
         raise RuntimeError(f"{label} is damaged, it does not have all of its pixels")
 
 
+def publish(part, path):
+    """Gives a finished file its final name in one step, and never replaces another file."""
+    try:
+        os.link(part, path)
+    except FileExistsError:
+        raise FileExistsError(
+            f"{path.name} has appeared in {path.parent} in the meantime. It stays as it is, "
+            f"and the finished file is {part.name}"
+        ) from None
+    # The file has its name. A second one that cannot be removed does no harm.
+    with contextlib.suppress(OSError):
+        os.unlink(part)
+
+
 def write_manifest(directory, export, frames):
     """Says which export the frames show. `frames` has the digests of each drive in order.
 
@@ -84,13 +99,26 @@ def write_manifest(directory, export, frames):
         "export_sha256": export,
         "frames_sha256": frames,
     }
-    part = directory / f"{MANIFEST}.part"
-    with open(part, "x", encoding="ascii") as file:
-        json.dump(content, file, indent=1)
-        file.write("\n")
+    data = json.dumps(content, indent=1).encode() + b"\n"
+    part, path = directory / f"{MANIFEST}.part", directory / MANIFEST
+    _write_new(part, data)
+    try:
+        publish(part, path)
+    except FileExistsError:
+        raise
+    except OSError:
+        # Some file systems, like exFAT, have no links. This replaces nothing either, and a
+        # manifest that breaks off is not valid JSON, so nothing accepts it.
+        _write_new(path, data)
+        with contextlib.suppress(OSError):
+            os.unlink(part)
+
+
+def _write_new(path, data):
+    with open(path, "xb") as file:
+        file.write(data)
         file.flush()
         os.fsync(file.fileno())
-    part.rename(directory / MANIFEST)
 
 
 class Sequence:
