@@ -125,15 +125,18 @@ def _parser():
 
 
 def _protected(arguments):
-    """Keeps argparse from taking a name like -A for an option. `_name` drops the space."""
-    arguments = list(arguments)
-    options = {"--names", "--steering", "--unverified-frames", "--help", "-h", "--"}
-    if "--names" in arguments:
-        first = arguments.index("--names") + 1
-        for i in range(first, min(first + 2, len(arguments))):
-            if arguments[i] not in options:
-                arguments[i] = f" {arguments[i]}"
-    return arguments
+    """Keeps argparse from taking a name like -h for an option. `_name` drops the space.
+
+    The two values after --names are names, whatever they look like. All others stay.
+    """
+    result, names = [], 0
+    for argument in arguments:
+        result.append(f" {argument}" if names else argument)
+        if names:
+            names -= 1
+        elif argument == "--names" and "--" not in result:
+            names = 2
+    return result
 
 
 def _name(text):

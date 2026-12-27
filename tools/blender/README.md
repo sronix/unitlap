@@ -102,6 +102,7 @@ The last argument is a directory that must not exist yet, not even as a link. No
 
 - **`--names FIRST SECOND`** has 1 to 16 characters for each driver: letters without accents, digits, spaces
   and `.` `+` `_` `-`, with at least one letter or digit. Others are refused. Long names are drawn smaller.
+  The two words after `--names` are always names, also if they look like an option, such as `-h`.
   The default is `Drive 1` and `Drive 2`. The order is always that of the export, and the first drive is
   always cyan 01 and the second one orange 02, so equal names are fine too.
 - **`--steering DRIVE MS`** shows the request that drive 1 or 2 made at that time, for example

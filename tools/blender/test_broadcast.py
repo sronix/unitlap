@@ -114,6 +114,44 @@ class Command(unittest.TestCase):
             self.assertEqual(options.names, [name.strip() for name in names])
             self.assertEqual(options.steering, [1, 20])
 
+    def test_names_that_are_options_elsewhere(self):
+        parser = broadcast._parser()
+        for name in ("-h", "--help", "--names", "--steering"):
+            for names in ([name, "Bob"], ["Bob", name], [name, name]):
+                for before, after in (([], ["--unverified-frames"]), (["--unverified-frames"], [])):
+                    arguments = ["a", "b", "c", *before, "--names", *names, *after]
+                    options = parser.parse_args(broadcast._protected(arguments))
+                    self.assertEqual(options.names, names)
+                    self.assertTrue(options.unverified_frames)
+                    self.assertIsNone(options.steering)
+
+    def test_options_outside_the_names_stay_options(self):
+        result = subprocess.run(
+            [sys.executable, "-B", "-S", str(SCRIPT), "--names", "-h", "Bob", "-h"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("usage: broadcast.py", result.stdout)
+        # The names end after two, and the last --names counts.
+        arguments = [
+            "a",
+            "b",
+            "c",
+            "--names",
+            "-h",
+            "B",
+            "--names",
+            "C",
+            "-h",
+            "--steering",
+            "2",
+            "30",
+        ]
+        options = broadcast._parser().parse_args(broadcast._protected(arguments))
+        self.assertEqual((options.names, options.steering), (["C", "-h"], [2, 30]))
+        self.assertEqual(broadcast._protected(["--", "--names", "-h"]), ["--", "--names", "-h"])
+
     def test_a_missing_dependency_is_named(self):
         (self.directory / "bin").mkdir()
         for content, expected in (
