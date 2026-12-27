@@ -925,6 +925,9 @@ different delays and speeds.
 [The format](docs/export-format.md) explains every field, its unit and its time. It has a version of its
 own and is not part of the library's interface.
 
+[`tools/blender`](tools/blender/README.md) turns the file into two animated 3D scenes and, if you want, a
+side-by-side video. It is optional and needs Blender's Python package. CI does not run it.
+
 ## The experiment
 
 `cargo run --locked` prints this experiment, which uses the left corner only.
