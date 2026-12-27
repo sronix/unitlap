@@ -103,6 +103,23 @@ class Example(NamedTuple):
     def is_limited(self):
         return self.applied != self.requested
 
+    @property
+    def is_beyond_drawing(self):
+        """Whether it asks for more than any vehicle can do, which is the most that is drawn."""
+        return abs(self.requested) > MAX_CURVATURE
+
+    def progress(self, waited_ms):
+        """What has become of the request so many milliseconds after it."""
+        time_ms = self.request_ms + waited_ms
+        if time_ms >= self.applied_ms:
+            if self.is_limited:
+                return "Now the request takes effect, cut down by the limits."
+            return "Now the request takes effect, unchanged."
+        # The very first request of the drive takes effect after one delay.
+        if time_ms < self.drive.run.delay_ms:
+            return "On its way. No request has taken effect yet."
+        return "On its way. The vehicle still follows older requests."
+
 
 class Recording(NamedTuple):
     replay: replays.Replay

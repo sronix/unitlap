@@ -12,6 +12,7 @@ import json
 import os
 import re
 import struct
+import zlib
 
 import framing
 
@@ -42,6 +43,35 @@ def check_png(data, label):
         raise RuntimeError(f"{label} has {size[0]}x{size[1]} pixels and not {framing.PANEL}")
 
 
+def check_content(data, label):
+    """Fails unless every byte of a PNG is sound: its checksums, and pixels for the whole image.
+
+    Pillow opens a file with a wrong checksum or without its last rows and says nothing.
+    """
+    chunks, at = [], 8
+    while at < len(data):
+        (length,) = struct.unpack(">I", data[at : at + 4].rjust(4, b"\xff"))
+        kind, body = data[at + 4 : at + 8], data[at + 8 : at + 8 + length]
+        checksum = data[at + 8 + length : at + 12 + length]
+        if checksum != struct.pack(">I", zlib.crc32(kind + body)):
+            raise RuntimeError(f"{label} is damaged, a checksum in it is wrong")
+        chunks.append((kind, body))
+        at += 12 + length
+    # 8 bits for each of red, green and blue, and the rows in order.
+    if chunks[0][0] != b"IHDR" or chunks[0][1][8:] != b"\x08\x02\0\0\0":
+        raise RuntimeError(f"{label} is not an 8-bit RGB image like those of render.py")
+    width, height = framing.PANEL
+    size = height * (1 + 3 * width)
+    pixels = zlib.decompressobj()
+    try:
+        # One byte more than there should be is enough to notice too many.
+        found = len(pixels.decompress(b"".join(b for k, b in chunks if k == b"IDAT"), size + 1))
+    except zlib.error as error:
+        raise RuntimeError(f"{label} is damaged: {error}") from None
+    if found != size or not pixels.eof:
+        raise RuntimeError(f"{label} is damaged, it does not have all of its pixels")
+
+
 def write_manifest(directory, export, frames):
     """Says which export the frames show. `frames` has the digests of each drive in order.
 
@@ -70,6 +100,7 @@ class Sequence:
         """Checks the manifest and the names. `read` checks the content of each frame."""
         self.directory = directory
         self.length = replay.last_frame
+        self._sound = set()
         for index in range(len(replay.runs)):
             if not (directory / name(index, 1)).parent.is_dir():
                 raise BadSequence(
@@ -85,19 +116,27 @@ class Sequence:
         return self.digests is not None
 
     def read(self, index, frame):
-        """The bytes of a frame, only if they are the ones that the renderer wrote."""
+        """The bytes of a frame, only if they are sound and the ones that the renderer wrote."""
         label = name(index, frame)
         data = (self.directory / label).read_bytes()
         try:
             check_png(data, label)
         except RuntimeError as error:
             raise BadSequence(str(error)) from None
-        if self.digests is not None and digest(data) != self.digests[index][frame - 1]:
+        found = digest(data)
+        if self.digests is not None and found != self.digests[index][frame - 1]:
             raise BadSequence(
                 f"{label} is not the image that render.py wrote there. Rendering a frame again or "
                 "editing it makes the sequence unusable here. Use the original frames, or for a "
                 'changed scene the ffmpeg command under "Make a video" in tools/blender/README.md'
             )
+        # Takes a while, so the same bytes are not checked again when they are read again.
+        if found not in self._sound:
+            try:
+                check_content(data, label)
+            except RuntimeError as error:
+                raise BadSequence(str(error)) from None
+            self._sound.add(found)
         return data
 
     def _manifest(self, export, allow_unverified):

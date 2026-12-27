@@ -245,12 +245,17 @@ def check_failures(directory):
         image.save(frame, "PNG")
         fails("frames_2/0003.png is not the image", "--unverified-frames")
         (directory / "lap" / sequence.MANIFEST).rename(directory / "manifest")
-        # Without the manifest only what is broken can be found, and only when it is read.
+        # Without the manifest only what is broken can be found.
         middle = len(good) // 2
         frame.write_bytes(good[:middle] + bytes([good[middle] ^ 255]) + good[middle + 1 :])
-        fails("0003.png cannot be read", "--unverified-frames", makes_output=True)
+        fails("0003.png is damaged", "--unverified-frames")
+        # Only the checksum of the pixels, which Pillow does not look at.
+        checksum = bytearray(good)
+        checksum[-13] ^= 1
+        frame.write_bytes(checksum)
+        fails("0003.png is damaged, a checksum", "--unverified-frames")
         image.convert("L").save(frame, "PNG")
-        fails("and not (960, 1080) RGB", "--unverified-frames", makes_output=True)
+        fails("not an 8-bit RGB image", "--unverified-frames")
         image.resize((96, 108)).save(frame, "PNG")
         fails("96x108", "--unverified-frames")
     frame.unlink()
@@ -272,7 +277,7 @@ def made_up():
                     run(closed, b, ends[b], 1.0, passed[: 3 if b == "finish" else 2]),
                 ]
                 yield telemetry.parse(encoded(document(closed, runs)))
-    for request in (1.7e308, -1.7e308, 5e-324, -1e-9, -99.99999):
+    for request in (1.7e308, -1.7e308, 1.0, 5e-324, -1e-9, -99.99999):
         item = run(False, "timeout", 15000, 0.0, kind="changing_speed")
         count, late = len(item["controls"]["applied_curvature"]), 20
         applied = max(-0.25, min(0.25, request))
@@ -332,7 +337,19 @@ def check_pictures(recording, fonts):
             for waited_ms in (0, 5, example.drive.run.delay_ms):
                 log.clear()
                 steering.step(waited_ms)
-                check_places(background + [place for _, place in log], fonts)
+                places = background + [place for _, place in log]
+                check_places(places, fonts)
+                texts = [text for text, _ in places]
+                assert example.progress(waited_ms) in texts, texts
+                # A line that is not drawn as it was asked for has to say so.
+                for part, wanted in (
+                    ("the most that this plan draws. Its line shows 0.25 1/m", True),
+                    ("This request, drawn at 0.25 1/m", True),
+                    ("Where this request steers", False),
+                ):
+                    is_there = any(part in text for text in texts)
+                    assert is_there == (wanted == example.is_beyond_drawing), (part, texts)
+                assert telemetry.curvature_text(example.requested) in texts, texts
                 count += 1
     return count
 

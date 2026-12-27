@@ -399,12 +399,7 @@ class SteeringArtwork:
             canvas.text((1560, y), telemetry.direction(curvature), 26, color, 120)
             text = telemetry.curvature_text(curvature)
             canvas.number((1810, y), text, 28, color, "right")
-        if not has_arrived:
-            text = "On its way. The vehicle still follows older requests."
-        elif not example.is_limited:
-            text = "Now the request takes effect, unchanged."
-        else:
-            text = "Now the request takes effect, cut down by the limits."
+        text = example.progress(waited_ms)
         canvas.text((1000, 352), text, 28, LIME if has_arrived else IVORY, 856)
         return image
 
@@ -478,7 +473,13 @@ class SteeringArtwork:
         canvas.ring((458, 940), 12, 4, self.color)
         canvas.text((484, 948), "Vehicle now, to scale with the road", 22, SLATE, 440, "medium")
         canvas.line([(46, 990), (72, 990)], 8, LIME)
-        canvas.text((84, 998), "Where this request steers", 22, SLATE, 330, "medium")
+        legend = "Where this request steers"
+        if example.is_beyond_drawing:
+            most = f"{telemetry.MAX_CURVATURE:g} 1/m"
+            legend = f"This request, drawn at {most}"
+            note = f"This request is beyond {most}, the most that this plan draws."
+            canvas.text((40, 116), f"{note} Its line shows {most}.", 22, LIME, 900, "medium")
+        canvas.text((84, 998), legend, 22, SLATE, 330, "medium")
         canvas.line([(446, 990), (472, 990)], 5, self.color)
         canvas.text((484, 998), "Where the applied curvature steers", 22, SLATE, 440, "medium")
         note = f"Plan from above. The lines ahead show {self.AHEAD:g} m at a constant curvature."

@@ -10,14 +10,12 @@ import sequence
 from documents import document, encoded, run
 
 
+def chunk(kind, data):
+    return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+
 def png(shade, size=(960, 1080)):
     """A whole gray image, which is small because it has only one shade."""
-
-    def chunk(kind, data):
-        return (
-            struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-        )
-
     rows = (b"\0" + bytes([shade, shade, shade]) * size[0]) * size[1]
     return (
         b"\x89PNG\r\n\x1a\n"
@@ -114,6 +112,35 @@ class Frames(unittest.TestCase):
         self.refused("1080x960", allow_unverified=True)
         self.path(0, 1).write_bytes(png(1)[:-20])
         self.refused("not a complete PNG", allow_unverified=True)
+
+    def test_a_damaged_image_is_found_without_a_manifest_too(self):
+        (self.directory / sequence.MANIFEST).unlink()
+        good, head, end = png(1), slice(None, 33), slice(-12, None)
+        body = good[41:-16]
+        checksum = bytearray(good)
+        checksum[-13] ^= 1  # The last byte of the checksum of the pixels.
+        rows = zlib.compress(zlib.decompress(body)[: 2881 * 500])
+        for expected, data in (
+            ("0002.png is damaged, a checksum", bytes(checksum)),
+            ("0002.png is damaged, a checksum", good[:60] + b"\xff" + good[61:]),
+            ("not have all of its pixels", good[head] + chunk(b"IDAT", rows) + good[end]),
+            ("not have all of its pixels", good[head] + good[end]),
+            ("not have all of its pixels", good[head] + chunk(b"IDAT", body[:-4]) + good[end]),
+            ("0002.png is damaged: ", good[head] + chunk(b"IDAT", b"x" * 99) + good[end]),
+            ("0002.png is damaged, a checksum", good[head] + b"\0\1" + good[end]),
+            ("not an 8-bit RGB", good[:8] + chunk(b"IHDR", good[16:24] + bytes(5)) + good[33:]),
+        ):
+            self.path(0, 2).write_bytes(data)
+            self.refused(expected, allow_unverified=True)
+        self.path(0, 2).write_bytes(good)
+        self.read_all(allow_unverified=True)
+
+    def test_a_frame_that_changes_later_is_checked_again(self):
+        (self.directory / sequence.MANIFEST).unlink()
+        frames = self.read_all(allow_unverified=True)
+        self.path(0, 1).write_bytes(png(1)[:-13] + b"\0" + png(1)[-12:])
+        with self.assertRaisesRegex(sequence.BadSequence, "damaged"):
+            frames.read(0, 1)
 
     def test_a_bad_manifest_is_never_ignored(self):
         path = self.directory / sequence.MANIFEST

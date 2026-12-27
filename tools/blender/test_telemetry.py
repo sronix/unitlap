@@ -135,6 +135,38 @@ class Steering(unittest.TestCase):
         self.assertTrue(example.is_limited)
         self.assertFalse(telemetry.pick(recording(item, STRAIGHT), 1, 20).is_limited)
 
+    def test_before_the_first_delay_there_is_no_older_request(self):
+        nothing, older = "No request has taken effect yet", "still follows older requests"
+        drives = recording(steered([0.1] * 20, delay_ms=50), STRAIGHT)
+        for request, waited, expected in (
+            (0, 0, nothing),
+            (0, 49, nothing),
+            (0, 50, "takes effect, unchanged"),
+            (10, 39, nothing),
+            (10, 40, older),  # The request of 0 ms arrives.
+            (10, 49, older),
+            (40, 0, nothing),
+            (50, 0, older),
+            (100, 0, older),
+        ):
+            example = telemetry.pick(drives, 1, request)
+            self.assertIn(expected, example.progress(waited), (request, waited))
+            tick = (request + waited) // 10
+            self.assertEqual(expected == nothing, example.drive.applied[tick] == 0)
+
+    def test_a_request_that_is_drawn_smaller_says_so(self):
+        for request, applied, beyond in (
+            (1.0, 0.08, True),
+            (-0.2501, -0.25, True),
+            (0.25, 0.25, False),
+        ):
+            item = steered([request] * 5, [0.0, 0.0, applied, applied, applied])
+            example = telemetry.pick(recording(item, STRAIGHT), 1, 0)
+            self.assertEqual(example.is_beyond_drawing, beyond)
+            self.assertEqual(example.requested, request)
+            limited = "cut down by the limits" in example.progress(20)
+            self.assertEqual(limited, applied != request)
+
     def test_the_choice_prefers_a_request_against_the_present_turn(self):
         turns = steered([0.1, 0.1, 0.1, 0.1, -0.1, -0.1, -0.1, 0.0, 0.0])
         self.assertEqual(self.chosen(turns, STRAIGHT), (1, 40))
