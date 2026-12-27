@@ -126,6 +126,8 @@ def check_scene(replay, index, directory):
             assert [key.co[0] for key in curve.keyframe_points] == list(range(1, last + 1))
             assert {key.interpolation for key in curve.keyframe_points} == {"LINEAR"}
     vertices = check_vehicle(vehicle, replay.disk_radius)
+    check_contact("Reflectors", "Rail posts")
+    check_contact("Timing lamps", "Timing lamp posts")
 
     view = camera.calc_matrix_camera(
         bpy.context.evaluated_depsgraph_get(),
@@ -161,6 +163,25 @@ def check_scene(replay, index, directory):
     assert bpy.ops.render.render(animation=True) == {"FINISHED"}
     render.check_image(image)
     return closest
+
+
+def check_contact(name, support):
+    """Fails if one of the boxes in a mesh does not stand on a box of the other one."""
+
+    def boxes(name):
+        data = bpy.data.objects[name].data
+        points = numpy.empty(3 * len(data.vertices), numpy.float32)
+        data.vertices.foreach_get("co", points)
+        return points.reshape(-1, 8, 3).astype(float)
+
+    posts = boxes(support)
+    for box in boxes(name):
+        away = numpy.linalg.norm((posts.mean(axis=1) - box.mean(axis=0))[:, :2], axis=1)
+        # Closer than half the width of a post, so there is something below the box.
+        below = posts[away < 0.025]
+        assert len(below), f"{name} without a post at {box.mean(axis=0)}"
+        gap = box[:, 2].min() - below[:, :, 2].max()
+        assert abs(gap) <= METRES, f"{name} are {gap:.4f} m above their posts"
 
 
 def check_vehicle(vehicle, radius):

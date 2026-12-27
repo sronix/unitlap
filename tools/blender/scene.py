@@ -32,6 +32,8 @@ GROUND_MARGIN = 14.0
 
 # Heights in metres. The painted lines are far enough apart not to flicker.
 GROUND_Z, APRON_Z, LINE_Z, GATE_Z = -0.030, -0.006, 0.002, 0.004
+# The tops of the posts. The reflectors and the lamps stand on them.
+RAIL_TOP, LAMP_POST_TOP = 0.310, 0.195
 
 
 def build(replay, index):
@@ -187,7 +189,7 @@ def _track(collection, materials, path, road):
                 ],
             )
         )
-        for low, high in ((0.13, 0.19), (0.25, 0.31)):
+        for low, high in ((0.13, 0.19), (0.25, RAIL_TOP)):
             rails.append(_ribbon(path, side, _rail_section(low, high)))
         for i, (start, end) in enumerate(zip(blocks, blocks[1:])):
             (red if i % 2 else ivory).append(_curb_block(path, side, start, end))
@@ -206,12 +208,14 @@ def _track(collection, materials, path, road):
             posts.append(
                 _box(
                     (*path.at(distance, side * (RAIL + 0.07)), GROUND_Z - 0.02),
-                    (0.07, 0.05, 0.36),
+                    (0.07, 0.05, RAIL_TOP - GROUND_Z + 0.02),
                     turn,
                 )
             )
             reflectors.append(
-                _box((*path.at(distance, side * (RAIL + 0.05)), 0.328), (0.09, 0.045, 0.022), turn)
+                _box(
+                    (*path.at(distance, side * (RAIL + 0.05)), RAIL_TOP), (0.09, 0.045, 0.022), turn
+                )
             )
     _add(collection, "Rail posts", pod.joined(posts), steel)
     _add(
@@ -325,8 +329,8 @@ def _gates(collection, materials, path, road):
         for outside in (-0.62, replays.ROAD_WIDTH + 0.62):
             x, y = _on_gate(gate, outside, 0.0)
             bases.append(_box((x, y, APRON_Z - 0.01), (0.15, 0.15, 0.03), turn))
-            bases.append(_box((x, y, APRON_Z), (0.075, 0.075, 0.20), turn))
-            lights.append(_box((x, y, 0.195), (0.095, 0.095, 0.045), turn))
+            bases.append(_box((x, y, APRON_Z), (0.075, 0.075, LAMP_POST_TOP - APRON_Z), turn))
+            lights.append(_box((x, y, LAMP_POST_TOP), (0.095, 0.095, 0.045), turn))
     _add(
         collection,
         "Timing lamp posts",
