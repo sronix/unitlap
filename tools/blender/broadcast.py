@@ -164,6 +164,8 @@ def _find_ffmpeg():
     ffmpeg = shutil.which("ffmpeg")
     if ffmpeg is None:
         raise RuntimeError("this needs ffmpeg, and there is none on the PATH")
+    # An entry of the PATH can be relative, and the encoder works in another directory.
+    ffmpeg = os.path.abspath(ffmpeg)
     result = subprocess.run(
         [ffmpeg, "-hide_banner", "-encoders"], stdin=subprocess.DEVNULL, capture_output=True
     )

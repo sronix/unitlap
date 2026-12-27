@@ -12,6 +12,7 @@ import io
 import json
 import os
 import resource
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -92,13 +93,15 @@ def make(directory, runs, closed, manifest=True):
     return telemetry.parse(export.read_bytes())
 
 
-def run_script(directory, output, *options, limit=None):
+def run_script(directory, output, *options, limit=None, path=None):
     return subprocess.run(
         [sys.executable, "-B", str(SCRIPT), str(directory / "replay.json"), str(directory / "lap")]
         + [str(directory / output), *options],
         capture_output=True,
         text=True,
         preexec_fn=limit,
+        cwd=directory,
+        env=os.environ | ({"PATH": path} if path else {}),
     )
 
 
@@ -127,7 +130,10 @@ def check_unverified(directory):
     refused = run_script(directory, "show")
     assert refused.returncode == 1 and "--unverified-frames" in refused.stderr, refused.stderr
     assert not (directory / "show").exists()
-    result = run_script(directory, "show", "--unverified-frames")
+    # A relative place for ffmpeg, which leads nowhere from the output.
+    (directory / "bin").mkdir()
+    (directory / "bin" / "ffmpeg").symlink_to(os.path.abspath(shutil.which("ffmpeg")))
+    result = run_script(directory, "show", "--unverified-frames", path="bin")
     assert result.returncode == 0 and "warning" in result.stderr, result.stderr
     assert "No steering replay" in result.stdout, result.stdout
     check_film(directory / "show", recording, None)

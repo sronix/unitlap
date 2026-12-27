@@ -18,6 +18,9 @@ SCRIPT = Path(__file__).with_name("broadcast.py")
 # Stands in for ffmpeg: it takes the frames, and the tests say how it ends.
 FAKE_FFMPEG = """#!{python}
 import os, sys
+if "-encoders" in sys.argv:
+    print(" V..... libx264 ")
+    sys.exit(0)
 if "framemd5" in sys.argv:
     print("#format\\n" + "0, 0\\n" * {frames})
     sys.exit(0)
@@ -256,6 +259,30 @@ class Film(unittest.TestCase):
         self.assertIsNotNone(processes[0].returncode)
         self.assertTrue(processes[0].stdin.closed)
         self.assertNotIn(broadcast.MOVIE, self.files())
+
+    def test_a_relative_path_to_ffmpeg_works_from_the_output_too(self):
+        place = self.directory.parent
+        (place / "good.json").write_bytes(encoded(document()))
+        program = place / "real ffmpeg"
+        program.write_text(FAKE_FFMPEG.format(python=sys.executable, frames=5, takes=-1, status=0))
+        program.chmod(0o755)
+        (place / "bin").mkdir()
+        (place / "bin" / "ffmpeg").symlink_to(program)
+        show = mock.Mock(**{"artwork.fonts.name": "none"})
+        show.pictures.return_value = [(Picture(), 5, None)]
+        frames = SimpleNamespace(is_verified=True, length=1, read=lambda *_: b"")
+        printed = io.StringIO()
+        with (
+            contextlib.chdir(place),
+            mock.patch.dict(os.environ, PATH="bin"),
+            mock.patch.object(broadcast, "_show", return_value=show),
+            mock.patch.object(broadcast.sequence, "Sequence", return_value=frames),
+            contextlib.redirect_stdout(printed),
+            contextlib.redirect_stderr(printed),
+        ):
+            status = broadcast.main(["good.json", "lap", "show"])
+        self.assertEqual(status, 0, printed.getvalue())
+        self.assertEqual((place / "show" / broadcast.MOVIE).read_bytes(), b"movie")
 
     def test_a_failure_while_drawing_is_reported(self):
         good = self.directory / "good.json"
