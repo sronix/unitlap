@@ -21,6 +21,7 @@ import numpy
 import framing
 import render
 import replay as replays
+import sequence
 from documents import document, encoded, run
 
 SCRIPT = Path(__file__).with_name("render.py")
@@ -68,8 +69,10 @@ def check(path, directory, options):
             for i in (1, 2)
             for frame in range(1, replay.last_frame + 1)
         }
+        check_manifest(replay, output)
     files = {str(file.relative_to(output)) for file in output.rglob("*") if file.is_file()}
-    assert files == images | {"drive_1.blend", "drive_2.blend"}, files
+    manifest = {sequence.MANIFEST} if "--sequences" in options else set()
+    assert files == images | manifest | {"drive_1.blend", "drive_2.blend"}, files
     for image in images:
         render.check_image(output / image)
         data = (output / image).read_bytes()
@@ -82,6 +85,15 @@ def check(path, directory, options):
             f"{closest:.1%} of the image between the vehicle and its border",
             flush=True,
         )
+
+
+def check_manifest(replay, output):
+    """The manifest has to fit the export and every frame that Blender wrote."""
+    frames = sequence.Sequence(output, replay)
+    assert frames.is_verified
+    for index in range(2):
+        for frame in range(1, replay.last_frame + 1):
+            frames.read(index, frame)
 
 
 def check_full_disk(path, output):

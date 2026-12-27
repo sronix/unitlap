@@ -11,11 +11,10 @@ if __name__ == "__main__" and "bpy" in sys.modules:
 
 import argparse
 import os
-import struct
 from pathlib import Path
 
-import framing
 import replay as replays
+import sequence
 
 FAILURE = 1
 BLENDER = (4, 5)
@@ -120,11 +119,19 @@ def draw(replay, directory, frame, sequences=False):
     for index in drives:
         _open(directory, index)
         render_image(directory, f"preview_{index + 1}.png", frame)
-    for index in drives if sequences else ():
+    if not sequences:
+        return
+    digests = []
+    for index in drives:
         _open(directory, index)
-        for number in range(1, replay.last_frame + 1):
-            render_image(directory, f"frames_{index + 1}/{number:04}.png", number)
+        digests.append(
+            [
+                render_image(directory, sequence.name(index, number), number)
+                for number in range(1, replay.last_frame + 1)
+            ]
+        )
         print(f"Rendered all {replay.last_frame} frames of drive {index + 1}", flush=True)
+    sequence.write_manifest(directory, replay.sha256, digests)
 
 
 def scene_path(directory, index):
@@ -139,7 +146,7 @@ def _open(directory, index):
 
 
 def render_image(directory, name, frame):
-    """Renders a frame of the open scene to a file beside it."""
+    """Renders a frame of the open scene to a file beside it and returns the file's digest."""
     import bpy
 
     scene = bpy.context.scene
@@ -148,7 +155,7 @@ def render_image(directory, name, frame):
     scene.render.filepath = f"//{name}"
     path = directory / name
     _finished(bpy.ops.render.render(write_still=True), path)
-    check_image(path)
+    return check_image(path)
 
 
 def _finished(result, path):
@@ -157,13 +164,13 @@ def _finished(result, path):
 
 
 def check_image(path):
-    """Fails unless a file is a whole PNG of the right size. Blender may not say so itself."""
+    """Fails unless a file is a whole PNG of the right size. Blender may not say so itself.
+
+    Returns the digest of the bytes that were checked.
+    """
     data = path.read_bytes()
-    if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR" or data[-8:-4] != b"IEND":
-        raise RuntimeError(f"{path.name} is not a complete PNG")
-    size = struct.unpack(">II", data[16:24])
-    if size != framing.PANEL:
-        raise RuntimeError(f"{path.name} has {size[0]}x{size[1]} pixels and not {framing.PANEL}")
+    sequence.check_png(data, path.name)
+    return sequence.digest(data)
 
 
 def summary(replay):
